@@ -379,7 +379,9 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     // gradient and camera height are low-passed: the raw terrain slope jitters, and 25 m of lever arm
     // turned that into camera shake
     camGrade = camGrade === null || inside ? grade : camGrade + (grade - camGrade) * (1 - Math.exp(-dt * 4))
-    if (!inside && !preview) { camHeight = camHeight === null ? c.position.y : camHeight + (c.position.y - camHeight) * (1 - Math.exp(-dt * 6)); c.position.y = camHeight } else camHeight = null
+    if (!inside && !preview) { camHeight = camHeight === null ? c.position.y : camHeight + (c.position.y - camHeight) * (1 - Math.exp(-dt * 6))
+      // the lag must never drop the camera into a climb: stay near the ideal height and clear of the ground
+      camHeight = Math.max(camHeight, target.y - .25, level(c.position.x, -c.position.z) + 1.3); c.position.y = camHeight } else camHeight = null
     look.copy(c.position).addScaledVector(ahead, 25); look.y += camGrade * 25 - (inside ? 1.12 : far ? 4.6 : 3.7) + p.ax * .008
     if (preview) {
       const turn = now * .00013

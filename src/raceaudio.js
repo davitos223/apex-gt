@@ -2,7 +2,7 @@
 // The Porsche bank (from two onboard recordings) also has an off-throttle overrun loop.
 const BANKS={
  gt3:{dir:'gt3/',layers:[['lift',5340],['drive',5820],['dash',6610],['limit',7330]],limiter:7950},
- gt3r:{dir:'gt3r/',layers:[['s0',3599],['s3',3891],['s1',4394],['s5',4904],['s8',6400],['s9',6919],['s11',7901],['s12',8403],['s13',8930]],off:['lift',8993],limiter:9350},
+ gt3r:{dir:'gt3r/',layers:[['on0',4018],['on1',4756],['on2',5171],['on3',5800],['on4',6383],['on5',6947],['on6',7557],['on7',8192],['on8',8799]],off:[['off0',4920],['off1',6982],['off2',8316]],limiter:9350},
 }
 export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
  let B=BANKS[bankId]||BANKS.gt3,generation=0
@@ -34,7 +34,7 @@ export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,fil
   const gen=++generation,b=B
   for(const {src} of bank.values())try{src.stop()}catch{}
   bank.clear();notes.clear();playing=false;fail=false
-  const names=[...new Set(b.layers.map(a=>a[0]).concat(b.off?[b.off[0]]:[],'shift'))]
+  const names=[...new Set(b.layers.concat(b.off||[]).map(a=>a[0]).concat('shift'))]
   ready=Promise.all(names.map(async name=>{
    let res=await fetch(b.dir+name+'.wav');if(!res.ok)throw Error(name)
    if(gen!==generation)return
@@ -80,9 +80,7 @@ export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,fil
   }
   if(B.off){
    // on throttle: the drive bank; lifting fades to the overrun loop
-   const on=Math.min(1,.18+L*.82);layer(B.layers,on)
-   const [name,rpm]=B.off;weights[name]=(weights[name]||0)+(1-on)**2*1.3
-   smooth(bank.get(name).src.playbackRate,Math.max(.25,Math.min(1.8,R/rpm)),.018)
+   const on=Math.min(1,.15+L*.85);layer(B.layers,on);layer(B.off,(1-on)*1.1)
   }else layer(B.layers,1)
   for(const [name,{gain}] of bank)smooth(gain.gain,Math.sqrt(weights[name]||0)*(.77+.46*L+.1*p.boost),.026)
  }
