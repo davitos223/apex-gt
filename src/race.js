@@ -6,7 +6,7 @@ const {spawn, tick, shift, at, offset, wrap, clamp, advice, flyingStart} = H
 const $ = id => document.getElementById(id)
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = {volume: 70, abs: 2, tc: 2, assist: true, hints: true, ghost: true, quality: 'high', sens: 100, dead: 6, gamma: 140, tilt: false, track: 'glenmore', dir: 'f', cond: 'day', bindings: {}}
+const DEFAULTS = {volume: 70, abs: 2, tc: 2, assist: true, hints: true, ghost: true, wing: 'medium', quality: 'high', sens: 100, dead: 6, gamma: 140, tilt: false, track: 'glenmore', dir: 'f', cond: 'day', bindings: {}}
 const store = {
   get(k, d) { try { const v = localStorage.getItem('apexgt.' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
   set(k, v) { try { localStorage.setItem('apexgt.' + k, JSON.stringify(v)) } catch { /* private mode */ } },
@@ -14,6 +14,7 @@ const store = {
 const S = {...DEFAULTS, ...store.get('settings', {})}
 if (matchMedia('(pointer:coarse)').matches && !store.get('settings', null)) S.quality = 'medium'
 const save = () => store.set('settings', S)
+H.setAero(S.wing)
 // migrate the original single best time
 try { const old = Number(localStorage.glenmore1); if (old && !store.get('best.glenmore:f:dry', null)) store.set('best.glenmore:f:dry', {time: old, splits: []}) } catch { /* ignore */ }
 
@@ -169,7 +170,7 @@ function finish(t, bad, splits) {
   const secs = [splits[0], splits[1] - splits[0], splits[2] - splits[1]]
   lastSplits = secs
   if (bad) { message = 'Lap invalid · ' + time(t); messageClass = ''; hold = 3.5; newLapRecording(); return }
-  const entry = {time: t, splits, date: Date.now(), aids: `ABS ${['off', 'low', 'high'][S.abs]} · TC ${['off', 'low', 'high'][S.tc]}${S.assist ? '' : ' · no assist'}`}
+  const entry = {time: t, splits, date: Date.now(), aids: `${S.wing[0].toUpperCase() + S.wing.slice(1)} wing · ABS ${['off', 'low', 'high'][S.abs]} · TC ${['off', 'low', 'high'][S.tc]}${S.assist ? '' : ' · no assist'}`}
   board.push(entry); board.sort((a, b) => a.time - b.time); board = board.slice(0, 10); store.set('board.' + key(), board)
   if (!best || t < best.time) {
     const trace = Array.from(cur, (v, i) => v < 0 ? (cur[Math.max(0, i - 1)] || 0) : +v.toFixed(3))
@@ -236,6 +237,7 @@ function bindRange(id, fmt, onchange) {
 bindRange('volume', v => v + '%'); bindRange('sens', v => v + '%'); bindRange('dead', v => v + '%'); bindRange('gamma', v => (v / 100).toFixed(2))
 for (const id of ['abs', 'tc']) { $(id).value = S[id]; $(id).onchange = () => { S[id] = Number($(id).value); save() } }
 for (const id of ['assist', 'hints', 'ghost']) { $(id).checked = S[id]; $(id).onchange = () => { S[id] = $(id).checked; save() } }
+$('wing').value = S.wing; $('wing').onchange = () => { S.wing = $('wing').value; save(); H.setAero(S.wing) }
 $('quality').value = S.quality; $('quality').onchange = () => { S.quality = $('quality').value; save(); engine?.setQuality(S.quality) }
 $('tilt').checked = S.tilt
 $('tilt').onchange = async () => {

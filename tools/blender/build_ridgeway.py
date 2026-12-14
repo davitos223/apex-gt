@@ -328,7 +328,7 @@ stands()
 # Bridge over the Kemmel straight, tyre arch over the Hangar straight
 named = {c['name']: c['i'] for c in data['named']}
 bridge('kemmel_bridge', named['Eau Rouge'] + 160, 'RIDGEWAY RING')
-bridge('hangar_bridge', named['Becketts'] + 190, 'APEX GT', arch=True)
+bridge('hangar_bridge', named['Stavelot'] + 150, 'APEX GT', arch=True)
 marshals()
 turbines()
 farms()

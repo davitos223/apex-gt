@@ -131,23 +131,30 @@ function findCorners() {
   }))
 }
 
+// Rear wing: downforce and drag coefficients (N per (m/s)^2). More wing, more grip, lower top speed.
+export const AERO = {low: {down: 2.5, drag: .54}, medium: {down: 3.3, drag: .64}, high: {down: 4.2, drag: .78}}
+let aero = AERO.medium
+export function setAero(key) { aero = AERO[key] || AERO.medium; if (track) buildProfile() }
+export const aeroLevel = () => aero
+
 // Car capability used by the advisor and flying starts (measured from this model).
-export const lateralLimit = v => 12 + .0018 * v * v
-export const brakeLimit = v => 10 + .0012 * v * v
+export const lateralLimit = v => 12 + aero.down * .00075 * v * v
+export const brakeLimit = v => 10 + aero.down * .0005 * v * v
 
 function buildProfile() {
   const cap = new Float32Array(N)
   for (let i = 0; i < N; i++) {
     const k = Math.abs(road[i].k)
-    // v^2 k = 12 + .0018 v^2  ->  v^2 = 12 / (k - .0018)
-    cap[i] = k > .0019 ? Math.min(85, Math.sqrt(12 / (k - .0018))) : 85
+    // v^2 k = 12 + a v^2  ->  v^2 = 12 / (k - a)
+    const a = aero.down * .00075
+    cap[i] = k > a + .0001 ? Math.min(85, Math.sqrt(12 / (k - a))) : 85
   }
   // brake: the fastest you can be going and still make every corner ahead
   const brake = Float32Array.from(cap)
   for (let n = 2 * N; n >= 0; n--) { const i = n % N, j = (i + 1) % N; brake[i] = Math.min(brake[i], Math.sqrt(brake[j] ** 2 + 2 * brakeLimit(brake[j]) * step)) }
   // v: a realistic lap speed, adding the acceleration limit out of each corner
   const v = Float32Array.from(brake)
-  for (let n = 0; n <= 2 * N; n++) { const i = n % N, j = (i + N - 1) % N; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * Math.max(1.5, 9 - .0016 * v[j] ** 2) * step)) }
+  for (let n = 0; n <= 2 * N; n++) { const i = n % N, j = (i + N - 1) % N; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * Math.max(1.5, 9 - aero.drag * .0025 * v[j] ** 2) * step)) }
   profile = {cap, brake, v}
   // Braking zones straight from the lap speed profile: runs where speed falls. Each one belongs to
   // the corner it ends in (or the next one), which then knows where braking starts and ends.
@@ -226,14 +233,16 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   p.boost = follow(p.boost, p.load * Math.min(1, p.rpm / 4300), 5)
 
   // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
-  const down = 2.4 * u * u
+  const down = aero.down * u * u
   const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
   const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
   const transfer = clamp(m * p.ax * .30 / 2.73, -2900, 2900)
   const F = .5 * (contact[0] + contact[1]) * ((.465 * m * G + .43 * down) * crest - transfer)
   const R = .5 * (contact[2] + contact[3]) * ((.535 * m * G + .57 * down) * crest + transfer)
   const af = p.steer - Math.atan2(v + 1.46 * r, Math.max(u, 5)), ar = -Math.atan2(v - 1.27 * r, Math.max(u, 5))
-  let fy = F * Math.tanh(af * 95000 / F), ry = R * Math.tanh(ar * 168000 / R)
+  // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
+  const sf = ((.465 * m * G + .43 * down) / (.465 * m * G)) ** .8, sr = ((.535 * m * G + .57 * down) / (.535 * m * G)) ** .8
+  let fy = F * Math.tanh(af * 95000 * sf / F), ry = R * Math.tanh(ar * 168000 * sr / R)
   const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
   const brake = p.brake * 19500
   const front = -brakeAxle(p.axles[0], u, brake * .68, F * .8, fy, dt, settings.abs)
@@ -263,7 +272,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   ry *= Math.sqrt(Math.max(0, 1 - (rear / R) ** 2)) * (1 - .3 * (p.spinAmount || 0)) * (1 - .72 * p.axles[1].lock)
   p.front = front; p.rear = rear
   const lateral = fy * Math.cos(p.steer) + front * Math.sin(p.steer)
-  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - .64 * u * u) / m - (off ? DRAG[surface] : .16)
+  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - aero.drag * u * u) / m - (off ? DRAG[surface] : .16)
   ax -= G * slope(p.x, p.y, p.h) * Math.min(u, 1); const ay = (lateral + ry) / m
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)

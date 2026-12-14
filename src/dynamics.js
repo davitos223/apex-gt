@@ -1,7 +1,7 @@
 // Nominal dry GT3 setup. Ratios and tyre response are game calibration values.
 export const radius = 0.34
 const finalDrive = 3.65
-const ratios = [0, 3.05, 2.26, 1.80, 1.50, 1.27, 1.04]
+const ratios = [0, 3.05, 2.26, 1.80, 1.50, 1.24, .96]
 export const reverseRatio = 2.9
 export const redline = 8000
 export const shaftRPM = (speed, gear) => Math.abs(speed) * (gear < 0 ? reverseRatio : ratios[gear]) * finalDrive * 60 / (2 * Math.PI * radius)

@@ -228,6 +228,17 @@ export async function build(canvas, onProgress) {
       wheel.hub.rotation.y = wheel.front ? -p.steer : 0; wheel.spin.rotation.x = p.spin % (Math.PI * 2)
     }
     steering.rotation.z = -p.steer * 10
+    // vibration lives on the car body: kerbs, run-off and impacts rattle the chassis, the camera stays steady
+    const bump = p.corners.reduce((a, k) => a + Math.abs(k.bodyV), 0) + (Math.abs(p.side) > 7.55 ? Math.min(1, p.u / 25) * .8 : 0)
+    shake = shake * Math.exp(-dt * 9) + bump * dt * 1.6
+    if ((p.hits || 0) > lastHits) shake += Math.min(.5, (p.impactSpeed || 0) * .03)
+    lastHits = p.hits || 0
+    if (!preview && shake > .002) {
+      const q = Math.min(shake, .6), t = now * .001
+      body.position.y += (Math.sin(t * 71) * .6 + Math.sin(t * 113 + 1) * .4) * q * .06
+      body.rotation.z += (Math.sin(t * 89 + 2) * .6 + Math.sin(t * 131) * .4) * q * .02
+      body.rotation.x += Math.sin(t * 97 + 4) * q * .012
+    }
     for (const m of brakes) m.emissiveIntensity = p.brake > .07 ? 2.6 : .14
 
     // ghost
@@ -293,12 +304,6 @@ export async function build(canvas, onProgress) {
     lastRoot.copy(root.position)
     c.position.copy(camPos)
     look.copy(c.position).addScaledVector(ahead, 25); look.y += grade * 25 - (inside ? 1.12 : far ? 4.6 : 3.7) + p.ax * .008
-    // kerb and speed shake
-    const bump = Math.abs(p.corners[0].bodyV) + Math.abs(p.corners[1].bodyV)
-    shake = shake * .8 + bump * .012
-    if ((p.hits || 0) > lastHits) shake += Math.min(.45, (p.impactSpeed || 0) * .025)
-    lastHits = p.hits || 0
-    if (!preview) { c.position.y += (Math.random() - .5) * shake * (inside ? .35 : .2); c.position.x += (Math.random() - .5) * shake * .1 }
     if (preview) {
       const turn = now * .00013
       c.position.copy(root.position).add(V(5.15 * Math.sin(turn), 1.46, 5.15 * Math.cos(turn)))
