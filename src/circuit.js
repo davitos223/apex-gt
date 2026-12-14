@@ -247,12 +247,13 @@ export async function build(canvas, onProgress) {
       const lock = wheel.front ? p.axles[0].lock : p.axles[1].lock
       const spin = !wheel.front && p.spinning ? .9 : 0
       const amount = Math.max(lock, spin, p.slide * .9)
+      const smoky = Math.max(lock > .55 ? lock : 0, spin, p.slide > .55 ? p.slide : 0)
       wheel.hub.getWorldPosition(hubWorld); hubWorld.y = level(hubWorld.x, -hubWorld.z)
-      if (amount > .15 && onRoad && p.u > 3 && !preview) {
+      if (amount > .25 && onRoad && p.u > 3 && !preview) {
         addSkid(k, hubWorld, dirV, Math.min(1, amount))
-        if (Math.random() < amount * .4) puff(hubWorld, amount)
+        if (smoky && Math.random() < smoky * .1) puff(hubWorld, smoky)
       } else lastMark[k] = null
-      if (!onRoad && p.u > 8 && Math.random() < .25 && !preview && p.corners[k].surface === 1) puff(hubWorld, .5)
+      if (!onRoad && p.u > 8 && Math.random() < .07 && !preview && p.corners[k].surface === 1) puff(hubWorld, .5)
     }
     for (const sp of puffs) if (sp.visible) {
       sp.life -= dt * .55; if (sp.life <= 0) { sp.visible = false; continue }
@@ -273,30 +274,30 @@ export async function build(canvas, onProgress) {
     }
 
     // camera
-    let dir = h - (view >= 2 ? 0 : clamp(p.r * .094 + Math.atan2(p.v, Math.max(8, p.u)) * .32, -.21, .21))
+    let dir = h - (view >= 2 ? 0 : clamp(p.r * .05 + Math.atan2(p.v, Math.max(8, p.u)) * .18, -.12, .12))
     ahead.set(Math.sin(dir), 0, -Math.cos(dir))
     const far = view === 1, inside = view >= 2
-    const dist = view === 3 ? -.21 : view === 2 ? -1.35 : far ? 10.6 : 7.1
+    const dist = view === 3 ? -.21 : view === 2 ? -1.35 : far ? 8.8 : 5.9
     target.copy(root.position).addScaledVector(ahead, -dist)
-    target.y = level(target.x, -target.z) + (view === 3 ? .99 : view === 2 ? 1.1 : far ? 3.7 : 2.75) + (inside ? body.position.y * .25 : 0)
+    target.y = level(target.x, -target.z) + (view === 3 ? .99 : view === 2 ? 1.1 : far ? 3.0 : 2.15) + (inside ? body.position.y * .25 : 0)
     if (view === 3) { target.x -= .35 * Math.cos(h); target.z -= .35 * Math.sin(h) }
     if (inside || preview) camPos.copy(target)
     else {
       // carry the camera with the car, then ease it onto the ideal spot: a touch of lag
       // under braking, acceleration and turn-in without trailing at speed
       camPos.add(root.position).sub(lastRoot)
-      camPos.lerp(target, 1 - Math.exp(-dt * 7))
+      camPos.lerp(target, 1 - Math.exp(-dt * 11))
       if (camPos.distanceTo(target) > 8) camPos.copy(target)
     }
     lastRoot.copy(root.position)
     c.position.copy(camPos)
-    look.copy(c.position).addScaledVector(ahead, 25); look.y += grade * 25 - (inside ? 1.12 : far ? 5.2 : 4.4) + p.ax * .014
+    look.copy(c.position).addScaledVector(ahead, 25); look.y += grade * 25 - (inside ? 1.12 : far ? 4.6 : 3.7) + p.ax * .008
     // kerb and speed shake
     const bump = Math.abs(p.corners[0].bodyV) + Math.abs(p.corners[1].bodyV)
-    shake = shake * .85 + bump * .05 + (p.u > 60 ? .002 : 0)
-    if ((p.hits || 0) > lastHits) shake += Math.min(1.4, (p.impactSpeed || 0) * .08)
+    shake = shake * .8 + bump * .012
+    if ((p.hits || 0) > lastHits) shake += Math.min(.45, (p.impactSpeed || 0) * .025)
     lastHits = p.hits || 0
-    if (!preview) { c.position.y += (Math.random() - .5) * shake * (inside ? .6 : .3); c.position.x += (Math.random() - .5) * shake * .2 }
+    if (!preview) { c.position.y += (Math.random() - .5) * shake * (inside ? .35 : .2); c.position.x += (Math.random() - .5) * shake * .1 }
     if (preview) {
       const turn = now * .00013
       c.position.copy(root.position).add(V(5.15 * Math.sin(turn), 1.46, 5.15 * Math.cos(turn)))

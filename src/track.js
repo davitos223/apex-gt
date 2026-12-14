@@ -83,7 +83,7 @@ export function buildWorld(scene, renderer, tex, cond) {
       for (let j = 0; j < n; j++) {
         const [w, h] = section[j], [x, y] = offset(i, w), k = pos.length / 3
         pos.push(x, level(x, y) + h, -y); uv.push(j / (n - 1), i * step / repeat)
-        if (col) { const c = colorFn(i, j, w); col.push(c, c, c) }
+        if (col) { const c = colorFn(((i % N) + N) % N, j, w); col.push(c, c, c) }
         if (rows && j) idx.push(k - n - 1, k - n, k, k - n - 1, k, k - 1)
       }
       rows++
@@ -197,11 +197,16 @@ export function buildWorld(scene, renderer, tex, cond) {
   const plane = new T.PlaneGeometry(2, 1.05); geos.push(plane)
   const markers = []
   for (const c of corners) {
-    if (c.brakeLength < 70) continue
     const out = c.sign > 0 ? -1 : 1
-    for (const d of [150, 100, 50]) {
-      if (d > c.brakeLength + 40) continue
-      const i = Math.round(c.start - d / step), [x, y] = offset(i, out * 9.2)
+    // boards count down to the end of the braking zone, only where it is a real stop (>45 km/h scrubbed)
+    // and only on the approach straight, never inside the corner before
+    if (c.brakeLength >= 40 && c.drop > 12.5) for (const d of [150, 100, 50]) {
+      if (d > c.brakeLength + 60) continue
+      const i = Math.round(c.brakeEnd - d / step)
+      let bent = false
+      for (let j = -5; j <= 5; j++) if (Math.abs(at(i + j).k) > 1 / 120) bent = true
+      if (bent) continue
+      const [x, y] = offset(i, out * 9.2)
       markers.push({x, y, i, label: d, h: 1.65})
       const o = new T.Mesh(plane, new T.MeshBasicMaterial({map: board(String(d), '#ffffff', '#161c20'), side: T.DoubleSide, toneMapped: false}))
       o.position.set(x, level(x, y) + 1.36, -y); o.rotation.y = -at(i).h; boards.add(o); mats.push(o.material)

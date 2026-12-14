@@ -132,15 +132,15 @@ function findCorners() {
 }
 
 // Car capability used by the advisor and flying starts (measured from this model).
-export const lateralLimit = v => 11.3 + .0018 * v * v
-export const brakeLimit = v => 11 + .0015 * v * v
+export const lateralLimit = v => 12 + .0018 * v * v
+export const brakeLimit = v => 10 + .0012 * v * v
 
 function buildProfile() {
   const cap = new Float32Array(N)
   for (let i = 0; i < N; i++) {
     const k = Math.abs(road[i].k)
-    // v^2 k = 11.3 + .0018 v^2  ->  v^2 = 11.3 / (k - .0018)
-    cap[i] = k > .0019 ? Math.min(85, Math.sqrt(11.3 / (k - .0018))) : 85
+    // v^2 k = 12 + .0018 v^2  ->  v^2 = 12 / (k - .0018)
+    cap[i] = k > .0019 ? Math.min(85, Math.sqrt(12 / (k - .0018))) : 85
   }
   // brake: the fastest you can be going and still make every corner ahead
   const brake = Float32Array.from(cap)
@@ -151,9 +151,14 @@ function buildProfile() {
   profile = {cap, brake, v}
   for (const c of corners) {
     c.speed = Math.min(...Array.from({length: Math.max(1, ((c.end - c.start + N) % N) + 1)}, (_, j) => cap[(c.start + j) % N]))
-    let b = c.start, n = 0
-    while (n < 200 && brake[(b - 1 + N) % N] > brake[b] + .05 && brake[(b - 1 + N) % N] < 84.9) { b = (b - 1 + N) % N; n++ }
-    c.brakeStart = b; c.brakeLength = n * step
+    // reference point: where braking ends (the slowest point of the corner's entry), then walk back to where it starts
+    const len = (c.end - c.start + N) % N
+    let ref = c.start
+    for (let j = 0; j <= len; j++) { const q = (c.start + j) % N; if (brake[q] < brake[ref] - .01) ref = q }
+    while (brake[(ref - 1 + N) % N] <= brake[ref] + .05 && (c.start - ref + N) % N < len) ref = (ref - 1 + N) % N
+    let b = ref, n = 0
+    while (n < 250 && brake[(b - 1 + N) % N] > brake[b] + .05 && brake[(b - 1 + N) % N] < 84.9) { b = (b - 1 + N) % N; n++ }
+    c.brakeEnd = ref; c.brakeStart = b; c.brakeLength = n * step; c.drop = brake[b] - brake[ref]
   }
 }
 
@@ -194,7 +199,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   p.gas = follow(p.gas, gasIn, gasIn > p.gas ? 6 : 14); p.brake = follow(p.brake, brakeIn, brakeIn > p.brake ? 12 : 9)
 
   const sp = Math.abs(u)
-  const limit = settings.assist ? Math.min(.52, .024 + 114 / (u * u + 150)) : Math.min(.52, .045 + 205 / (u * u + 150))
+  const limit = settings.assist ? Math.min(.52, .034 + 150 / (u * u + 150)) : Math.min(.52, .045 + 205 / (u * u + 150))
   const target = limit * input.steer
   p.steer = follow(p.steer, target, input.steer === 0 || target * p.steer < 0 ? 13 : 6.5)
 
@@ -212,16 +217,16 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
   const down = 2.4 * u * u
   const crest = clamp(1 + u * u * at(p.i).kv / G, .3, 1.9)
-  const contact = p.corners.map(c => c.grip * c.loadScale * settings.grip)
+  const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
   const transfer = clamp(m * p.ax * .30 / 2.73, -2900, 2900)
   const F = .5 * (contact[0] + contact[1]) * ((.465 * m * G + .43 * down) * crest - transfer)
   const R = .5 * (contact[2] + contact[3]) * ((.535 * m * G + .57 * down) * crest + transfer)
   const af = p.steer - Math.atan2(v + 1.46 * r, Math.max(u, 5)), ar = -Math.atan2(v - 1.27 * r, Math.max(u, 5))
-  let fy = F * Math.tanh(af * 95000 / F), ry = R * Math.tanh(ar * 133000 / R)
+  let fy = F * Math.tanh(af * 95000 / F), ry = R * Math.tanh(ar * 168000 / R)
   const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
-  const brake = p.brake * 29800
-  const front = -brakeAxle(p.axles[0], u, brake * .65, F, fy, dt, settings.abs)
-  const rearBrake = brakeAxle(p.axles[1], u, brake * .35, R, ry, dt, settings.abs)
+  const brake = p.brake * 19500
+  const front = -brakeAxle(p.axles[0], u, brake * .68, F * .8, fy, dt, settings.abs)
+  const rearBrake = brakeAxle(p.axles[1], u, brake * .32, R * .8, ry, dt, settings.abs)
   const absNow = p.axles.some(axle => axle.active)
   p.absTime = absNow ? p.absTime + dt : 0; p.abs = p.absTime > .08
   p.lockF = Math.max(p.axles[0].lock, p.axles[1].lock)
@@ -235,22 +240,24 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
     const cap = Math.sqrt(Math.max(0, R * R - TC * ry * ry)) * (settings.tc === 1 ? 1.06 : 1)
     const tcNow = request > cap && drive > 0
     p.tcTime = tcNow ? p.tcTime + dt : 0; p.tc = p.tcTime > .08
-    rear = clamp(request, -R * .98, cap); p.spinning = false
+    rear = clamp(request, -R * .98, cap); p.spinning = false; p.spinAmount = 0
   } else {
     p.tc = false
-    p.spinning = request > R * .98 && drive > 0
-    rear = p.spinning ? R * slipCurve(.45) * .95 : clamp(request, -R * .98, R * .98)
+    // over the limit the rears spin up progressively: drive is capped at the slipping force and side grip fades
+    const over = drive > 0 ? clamp((request / R - .95) / .7, 0, 1) : 0
+    p.spinning = over > .2; p.spinAmount = over
+    rear = over > 0 ? R * (.98 - .1 * over) : clamp(request, -R * .98, R * .98)
   }
   fy *= Math.sqrt(Math.max(0, 1 - (front / F) ** 2)) * (1 - .72 * p.axles[0].lock)
-  ry *= Math.sqrt(Math.max(0, 1 - (rear / R) ** 2)) * (p.spinning ? .3 : 1) * (1 - .72 * p.axles[1].lock)
+  ry *= Math.sqrt(Math.max(0, 1 - (rear / R) ** 2)) * (1 - .3 * (p.spinAmount || 0)) * (1 - .72 * p.axles[1].lock)
   p.front = front; p.rear = rear
   const lateral = fy * Math.cos(p.steer) + front * Math.sin(p.steer)
-  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - .79 * u * u) / m - (off ? DRAG[surface] : .16)
+  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - .64 * u * u) / m - (off ? DRAG[surface] : .16)
   ax -= G * slope(p.x, p.y, p.h) * Math.min(u, 1); const ay = (lateral + ry) / m
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
   p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
-  p.r = r + (1.46 * lateral - 1.27 * ry - (2100 + 3400 * p.brake) * r) / 1910 * dt
+  p.r = r + (1.46 * lateral - 1.27 * ry - (3000 + 3000 * p.brake) * r) / 1910 * dt
   if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * 1.27, 45 * k) }
   p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
   p.spin += p.u * dt / .34
@@ -341,8 +348,8 @@ export function advice(p, grip = 1) {
   // name the corner you actually have to slow down for: the one needing the hardest braking
   let best = null
   for (const c of corners) {
-    const inside = (p.i - c.start + N) % N <= (c.end - c.start + N) % N
-    const d = inside ? 0 : (c.start - p.i + N) % N
+    const inside = (p.i - c.brakeEnd + N) % N <= (c.end - c.brakeEnd + N) % N
+    const d = inside ? 0 : (c.brakeEnd - p.i + N) % N
     const v = c.speed * Math.sqrt(grip)
     if (d * step > 420 || v >= p.u) continue
     const need = (p.u * p.u - v * v) / (2 * Math.max(4, d * step))
