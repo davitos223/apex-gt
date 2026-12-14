@@ -50,12 +50,20 @@ export function buildLayout(segs, spacing = 6) {
   const keys = [[0, segs[segs.length - 1].z ?? 0]]
   for (const m of marks) if (m.z !== undefined) keys.push([m.end, m.z])
   keys[keys.length - 1][0] = length
-  const elevation = s => {
-    s = ((s % length) + length) % length
+  // linear between keys, then Gaussian-smoothed around the loop: continuous grade, no forced flat spots
+  const lin = s => {
     let i = 1
     while (i < keys.length - 1 && s > keys[i][0]) i++
     const [s0, z0] = keys[i - 1], [s1, z1] = keys[i], t = Math.min(1, Math.max(0, (s - s0) / (s1 - s0 || 1)))
-    return z0 + (z1 - z0) * (1 - Math.cos(Math.PI * t)) / 2
+    return z0 + (z1 - z0) * t
+  }
+  const ds = 2, n = Math.ceil(length / ds), raw = Array.from({length: n}, (_, i) => lin(i * length / n))
+  const sigma = 32 / ds, R = Math.ceil(sigma * 3), kern = Array.from({length: 2 * R + 1}, (_, j) => Math.exp(-(((j - R) / sigma) ** 2) / 2))
+  const ksum = kern.reduce((a, b) => a + b)
+  const smooth = raw.map((_, i) => kern.reduce((a, w, j) => a + w * raw[(i + j - R + n) % n], 0) / ksum)
+  const elevation = s => {
+    const f = ((((s % length) + length) % length) / length) * n, i = Math.floor(f) % n, t = f - Math.floor(f)
+    return smooth[i] * (1 - t) + smooth[(i + 1) % n] * t
   }
   return {points: pts.map(([x, y]) => [x, y]), distance: pts.map(p => p[2]), marks, length, elevation, lengths}
 }

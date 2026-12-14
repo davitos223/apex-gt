@@ -9,7 +9,7 @@ A browser time-trial game with the Lamborghini Temerario GT3. Pick a braking poi
 | Circuit | Length | Character |
 | --- | --- | --- |
 | Glenmore Park | 2.25 km | Compact parkland circuit, flowing and technical |
-| Ridgeway Ring | 3.65 km | Fast hillside circuit: La Source hairpin, an Eau Rouge-style compression, Becketts-style esses, a Loews hairpin, a blind Corkscrew drop, a Carousel, a Bus Stop chicane and a Parabolica onto the straight |
+| Ridgeway Ring | 3.45 km | Hillside circuit: a tight La Source hairpin, an Eau Rouge-style compression and climb, a Les Combes chicane, Becketts-style esses, a Loews hairpin, a blind Corkscrew drop, a Carousel, a Bus Stop chicane and a Parabolica onto the straight |
 
 Both run forward or reversed, in clear, golden-hour, overcast or damp conditions (damp has less grip and its own leaderboard).
 

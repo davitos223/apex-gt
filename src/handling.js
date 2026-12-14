@@ -54,8 +54,8 @@ export function setTrack(def, rev = false) {
   // vertical curvature (1/m, + = compression) for load transfer over crests and dips
   for (let i = 0; i < N; i++) {
     let kv = 0
-    for (let j = -3; j <= 3; j++) kv += (at(i + j + 3).z - 2 * at(i + j).z + at(i + j - 3).z) / (9 * step * step)
-    road[i].kv = clamp(kv / 7, -.02, .02)
+    for (let j = -5; j <= 5; j++) kv += (at(i + j + 5).z - 2 * at(i + j).z + at(i + j - 5).z) / (25 * step * step)
+    road[i].kv = clamp(kv / 11, -.012, .012)
   }
   sectors = [0, Math.round(N / 3), Math.round(2 * N / 3)]
   findCorners()
@@ -149,16 +149,27 @@ function buildProfile() {
   const v = Float32Array.from(brake)
   for (let n = 0; n <= 2 * N; n++) { const i = n % N, j = (i + N - 1) % N; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * Math.max(1.5, 9 - .0016 * v[j] ** 2) * step)) }
   profile = {cap, brake, v}
+  // Braking zones straight from the lap speed profile: runs where speed falls. Each one belongs to
+  // the corner it ends in (or the next one), which then knows where braking starts and ends.
+  for (const c of corners) Object.assign(c, {brakeStart: c.start, brakeEnd: c.start, brakeLength: 0, drop: 0})
+  let a0 = 0
+  while (v[(a0 + 1) % N] < v[a0] - .01) a0 = (a0 + 1) % N  // start outside a zone
+  for (let n = 0; n < N; n++) {
+    const i = (a0 + n) % N
+    if (!(v[(i + 1) % N] < v[i] - .01) || (v[(i + N - 1) % N] > v[i] + .01)) continue
+    let j = i, len = 0
+    while (v[(j + 1) % N] < v[j] - .01 && len < N) { j = (j + 1) % N; len++ }
+    const drop = v[i] - v[j]
+    let best = null, bd = 1e9
+    for (const c of corners) {
+      const inside = (j - c.start + N) % N <= (c.end - c.start + N) % N
+      const d = inside ? 0 : (c.start - j + N) % N
+      if (d < bd) { bd = d; best = c }
+    }
+    if (best && bd * step < 60 && drop > best.drop) Object.assign(best, {brakeStart: i, brakeEnd: j, brakeLength: len * step, drop})
+  }
   for (const c of corners) {
     c.speed = Math.min(...Array.from({length: Math.max(1, ((c.end - c.start + N) % N) + 1)}, (_, j) => cap[(c.start + j) % N]))
-    // reference point: where braking ends (the slowest point of the corner's entry), then walk back to where it starts
-    const len = (c.end - c.start + N) % N
-    let ref = c.start
-    for (let j = 0; j <= len; j++) { const q = (c.start + j) % N; if (brake[q] < brake[ref] - .01) ref = q }
-    while (brake[(ref - 1 + N) % N] <= brake[ref] + .05 && (c.start - ref + N) % N < len) ref = (ref - 1 + N) % N
-    let b = ref, n = 0
-    while (n < 250 && brake[(b - 1 + N) % N] > brake[b] + .05 && brake[(b - 1 + N) % N] < 84.9) { b = (b - 1 + N) % N; n++ }
-    c.brakeEnd = ref; c.brakeStart = b; c.brakeLength = n * step; c.drop = brake[b] - brake[ref]
   }
 }
 
@@ -216,7 +227,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
 
   // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
   const down = 2.4 * u * u
-  const crest = clamp(1 + u * u * at(p.i).kv / G, .3, 1.9)
+  const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
   const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
   const transfer = clamp(m * p.ax * .30 / 2.73, -2900, 2900)
   const F = .5 * (contact[0] + contact[1]) * ((.465 * m * G + .43 * down) * crest - transfer)
