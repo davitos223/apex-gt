@@ -2,6 +2,8 @@
 
 A browser driving game featuring the Lamborghini Temerario GT3 at Glenmore Park. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Switch views on the next lap to see how the same corner looks from a different angle.
 
+**[Play APEX GT in your browser](https://davitos223.github.io/apex-gt/drive.html)**
+
 ## Driving controls
 
 | Input | Action |
@@ -24,4 +26,4 @@ On Windows, you can use `py` in place of `python`. Open the [driving session](ht
 
 ## Asset permissions
 
-The bundled car, audio and artwork are included for the owner's private use. Check rights before sharing or publishing them.
+The car model, audio and artwork are used with permission for this game.
