@@ -1,0 +1,317 @@
+import * as T from 'three'
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
+import {level, slope, clamp, track} from './handling.js'
+import {buildWorld, makeTextures} from './track.js'
+import {loadCar} from './carmodel.js'
+
+const V = (...x) => new T.Vector3(...x)
+
+export const CONDITIONS = {
+  day: {name: 'Clear day', sun: [-.55, .62, .35], sunColor: 0xfff0cf, sunI: 2.5, hemiSky: 0xdeefff, hemiGround: 0x897761, hemiI: 1.45, top: [.09, .32, .61], horizon: [.66, .83, .94], clouds: .38, cloudTint: [1, 1, 1], fog: 0xcddbe3, fogD: .0011, exposure: 1.12, grassTint: 0xffffff, mountain: 0x8fa3ad, wet: false, grip: 1},
+  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 2.9, hemiSky: 0xffd9b0, hemiGround: 0x6d5a48, hemiI: 1.05, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe9c7a4, fogD: .0012, exposure: 1.05, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
+  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.9, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: .0019, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
+  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.7, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: .0024, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
+}
+export const QUALITY = {
+  low: {pr: .75, shadow: 1024, post: false, shadows: true},
+  medium: {pr: 1, shadow: 2048, post: false, shadows: true},
+  high: {pr: 1.25, shadow: 2048, post: true, shadows: true},
+  ultra: {pr: 2, shadow: 4096, post: true, shadows: true},
+}
+export const VIEWS = ['Chase', 'Far chase', 'Bonnet', 'Cockpit']
+
+export function prepareCar(gl) {
+  const root = new T.Group, body = new T.Group, brakes = [], wheels = [], steering = new T.Group, parts = []
+  root.name = 'Temerario GT3'; body.name = 'Sprung chassis'; root.add(body)
+  gl.scene.updateMatrixWorld(true)
+  gl.scene.traverse(o => { if (o.isMesh) parts.push(o) })
+  const hubs = new Map()
+  for (const o of parts) {
+    let owner = o
+    while (owner.parent && gl.parser.associations.get(owner)?.nodes === undefined) owner = owner.parent
+    const node = gl.parser.associations.get(owner)?.nodes
+    if (o.name.includes('canale_blur')) continue
+    if (node >= 140 && node <= 188) {
+      const p = new T.Box3().setFromObject(o).getCenter(V()), front = p.z > 0, left = p.x > 0, key = (front ? 'Front' : 'Rear') + (left ? ' left' : ' right')
+      if (!hubs.has(key)) {
+        const hub = new T.Group, spin = new T.Group
+        hub.name = key; hub.position.set(left ? .85 : -.855, .35, front ? 1.43 : -1.30)
+        hub.add(spin); root.add(hub); hubs.set(key, {hub, spin, front, left})
+      }
+      const {hub, spin} = hubs.get(key)
+      ;(o.material.name.includes('pinze') ? hub : spin).attach(o)
+    } else if (node >= 408 && node <= 440 || node >= 473 && node <= 478) steering.attach(o)
+    else body.attach(o)
+    if (o.material.name === 'EXT_Body_LPT') { o.material.roughness = .28; o.material.metalness = .22; o.material.clearcoat = 1 }
+    if (node === 107) {
+      const lamp = o.material.clone()
+      lamp.emissiveMap = lamp.map; lamp.color.set(0x9b1920); lamp.emissive.set(0xff0810)
+      o.material = lamp; brakes.push(lamp)
+    }
+    o.castShadow = !o.material.transparent; o.receiveShadow = false
+  }
+  const pivot = new T.Box3().setFromObject(steering).getCenter(V())
+  steering.position.copy(pivot); for (const o of steering.children) o.position.sub(pivot)
+  body.add(steering); wheels.push(...hubs.values())
+  return {root, body, brakes, wheels, steering}
+}
+
+function skyMaterial() {
+  return new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false, fog: false,
+    uniforms: {top: {value: new T.Color()}, horizon: {value: new T.Color()}, sunDir: {value: V(0, 1, 0)}, sunColor: {value: new T.Color()}, cover: {value: .4}, tint: {value: new T.Color()}, time: {value: 0}},
+    vertexShader: 'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec3 v;uniform vec3 top,horizon,sunDir,sunColor,tint;uniform float cover,time;
+    float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+    void main(){vec3 d=normalize(v);float up=clamp(d.y,0.,1.);
+      vec3 col=mix(horizon,top,pow(up*1.35,.62));
+      float s=max(0.,dot(d,normalize(sunDir)));
+      col+=sunColor*(.18*pow(s,10.)+2.6*pow(s,900.));
+      if(d.y>0.){vec2 uv=d.xz/(d.y+.12)*1.6+vec2(time*.004,time*.0015);
+        float c=fbm(uv)*.85+fbm(uv*3.1)*.3;c=smoothstep(1.-cover*.95,1.25-cover*.5,c)*smoothstep(0.,.18,d.y);
+        vec3 cc=tint*(.78+.35*pow(s,4.))+sunColor*.12*pow(s,3.);
+        col=mix(col,cc*mix(.92,.62,cover),c*.95);}
+      col=mix(col,horizon*.92,smoothstep(.04,-.12,d.y));
+      gl_FragColor=vec4(col,1.);
+      #include <colorspace_fragment>
+    }`})
+}
+
+export async function build(canvas, onProgress) {
+  const renderer = new T.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'})
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
+  renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12
+  const s = new T.Scene, c = new T.PerspectiveCamera(58, 1, .075, 4000)
+  const pm = new T.PMREMGenerator(renderer), room = new RoomEnvironment()
+  s.environment = pm.fromScene(room, .04).texture; room.dispose(); pm.dispose(); s.environmentIntensity = .54
+  const sky = new T.Mesh(new T.SphereGeometry(3000, 48, 24), skyMaterial()); sky.renderOrder = -1; s.add(sky)
+  s.fog = new T.FogExp2(0xcddbe3, .0012)
+  const sun = new T.DirectionalLight(0xfff0cf, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048)
+  Object.assign(sun.shadow.camera, {left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 260})
+  sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = .035; sun.shadow.bias = -.0002
+  const hemi = new T.HemisphereLight(0xdeefff, 0x897761, 1.52)
+  s.add(sun, sun.target, hemi)
+  const tex = makeTextures(renderer)
+
+  // ---------------------------------------------------------------- car
+  const gl = await loadCar(onProgress)
+  const {root, body, brakes, wheels, steering} = prepareCar(gl); s.add(root)
+  const shadowTex = new T.CanvasTexture((() => { const k = document.createElement('canvas'); k.width = k.height = 128; const g = k.getContext('2d'), a = g.createRadialGradient(64, 64, 0, 64, 64, 64); a.addColorStop(0, '#000e'); a.addColorStop(.7, '#0008'); a.addColorStop(1, '#0000'); g.fillStyle = a; g.fillRect(0, 0, 128, 128); return k })())
+  const patch = new T.Mesh(new T.PlaneGeometry(3.2, 6), new T.MeshBasicMaterial({map: shadowTex, depthWrite: false, transparent: true}))
+  patch.rotation.x = -Math.PI / 2; patch.position.y = .045; patch.name = 'shadow patch'; root.add(patch)
+
+  // ghost of the best lap: same model, translucent single material
+  const ghostMat = new T.MeshBasicMaterial({color: 0x9fe8ff, transparent: true, opacity: .2, depthWrite: false, blending: T.AdditiveBlending})
+  const ghost = root.clone(true); ghost.getObjectByName('shadow patch')?.removeFromParent(); ghost.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false } })
+  ghost.visible = false; s.add(ghost)
+
+  // ---------------------------------------------------------------- skidmarks (ring buffer of quads)
+  const MAXQ = 4000, skPos = new Float32Array(MAXQ * 4 * 3), skCol = new Float32Array(MAXQ * 4 * 4), skIdx = []
+  for (let q = 0; q < MAXQ; q++) { const b = q * 4; skIdx.push(b, b + 1, b + 2, b, b + 2, b + 3) }
+  const skGeo = new T.BufferGeometry()
+  skGeo.setAttribute('position', new T.BufferAttribute(skPos, 3).setUsage(T.DynamicDrawUsage))
+  skGeo.setAttribute('color', new T.BufferAttribute(skCol, 4).setUsage(T.DynamicDrawUsage)); skGeo.setIndex(skIdx)
+  const skids = new T.Mesh(skGeo, new T.MeshBasicMaterial({vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2}))
+  skids.frustumCulled = false; skids.renderOrder = 1; s.add(skids)
+  let skHead = 0
+  const lastMark = [null, null, null, null], wp = V(), side = V()
+  function addSkid(k, pos, dir, alpha) {
+    const prev = lastMark[k]
+    if (!prev || prev.distanceTo(pos) > 3) { lastMark[k] = pos.clone(); return }
+    if (prev.distanceTo(pos) < .25) return
+    side.set(-dir.z, 0, dir.x).multiplyScalar(.15)
+    const q = skHead++ % MAXQ, b = q * 12
+    const pts = [prev.clone().add(side), prev.clone().sub(side), pos.clone().sub(side), pos.clone().add(side)]
+    pts.forEach((p, j) => { skPos[b + j * 3] = p.x; skPos[b + j * 3 + 1] = p.y + .028; skPos[b + j * 3 + 2] = p.z; skCol.set([.04, .04, .045, alpha * .62], q * 16 + j * 4) })
+    skGeo.attributes.position.needsUpdate = skGeo.attributes.color.needsUpdate = true
+    lastMark[k] = pos.clone()
+  }
+
+  // ---------------------------------------------------------------- tyre smoke
+  const smokeTex = new T.CanvasTexture((() => { const k = document.createElement('canvas'); k.width = k.height = 64; const g = k.getContext('2d'), a = g.createRadialGradient(32, 32, 0, 32, 32, 32); a.addColorStop(0, 'rgba(255,255,255,.55)'); a.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = a; g.fillRect(0, 0, 64, 64); return k })())
+  const puffs = Array.from({length: 90}, () => { const sp = new T.Sprite(new T.SpriteMaterial({map: smokeTex, transparent: true, depthWrite: false, color: 0xe8ebee})); sp.visible = false; sp.life = 0; s.add(sp); return sp })
+  let puffNext = 0
+  function puff(pos, amount) {
+    const sp = puffs[puffNext++ % puffs.length]
+    sp.position.copy(pos).add(V((Math.random() - .5) * .4, .25, (Math.random() - .5) * .4)); sp.life = 1; sp.visible = true; sp.amount = amount
+    sp.vel = V((Math.random() - .5) * 1.2, .7 + Math.random() * .6, (Math.random() - .5) * 1.2)
+  }
+
+  // ---------------------------------------------------------------- world, props, conditions
+  let world = null, props = null, rotors = [], screen = null, cond = CONDITIONS.day, quality = QUALITY.high
+  const screenCanvas = document.createElement('canvas'); screenCanvas.width = 512; screenCanvas.height = 288
+  const screenTex = new T.CanvasTexture(screenCanvas); screenTex.colorSpace = T.SRGBColorSpace; screenTex.flipY = false
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  async function loadTrack(conditionKey) {
+    cond = CONDITIONS[conditionKey] || CONDITIONS.day
+    world?.dispose(); props?.removeFromParent(); rotors = []; screen = null
+    skCol.fill(0); skGeo.attributes.color.needsUpdate = true; lastMark.fill(null)
+    world = buildWorld(s, renderer, tex, cond)
+    if (track.props) {
+      try {
+        const g = await loader.loadAsync(track.props)
+        props = g.scene; props.traverse(o => {
+          if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material?.name === 'screen') { o.material = new T.MeshBasicMaterial({map: screenTex, toneMapped: false}); screen = o; computeScreenUV(o) } }
+          if (o.name.startsWith('rotor')) rotors.push(o)
+        })
+        s.add(props)
+      } catch (e) { console.warn('props', e) }
+    }
+    applyConditions()
+    return world
+  }
+  function computeScreenUV(o) {
+    const g = o.geometry, p = g.attributes.position; g.computeBoundingBox()
+    const b = g.boundingBox, uv = []
+    const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z, wide = sx > sz
+    for (let i = 0; i < p.count; i++) uv.push(wide ? (p.getX(i) - b.min.x) / sx : (p.getZ(i) - b.min.z) / sz, 1 - (p.getY(i) - b.min.y) / (b.max.y - b.min.y))
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  }
+  function applyConditions() {
+    const u = sky.material.uniforms
+    u.top.value.setRGB(...cond.top); u.horizon.value.setRGB(...cond.horizon); u.sunDir.value.set(...cond.sun).normalize()
+    u.sunColor.value.set(cond.sunColor); u.cover.value = cond.clouds; u.tint.value.setRGB(...cond.cloudTint)
+    s.fog.color.set(cond.fog); s.fog.density = cond.fogD; s.background = new T.Color(cond.fog)
+    sun.color.set(cond.sunColor); sun.intensity = cond.sunI
+    hemi.color.set(cond.hemiSky); hemi.groundColor.set(cond.hemiGround); hemi.intensity = cond.hemiI
+    renderer.toneMappingExposure = cond.exposure
+    s.environmentIntensity = cond.wet ? .8 : .54
+  }
+
+  // ---------------------------------------------------------------- post-processing & quality
+  let composer = null, bloom = null
+  function setQuality(key) {
+    quality = QUALITY[key] || QUALITY.high
+    sun.shadow.mapSize.set(quality.shadow, quality.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null
+    resize()
+    if (quality.post && !composer) {
+      const rt = new T.WebGLRenderTarget(1, 1, {type: T.HalfFloatType, samples: 4})
+      composer = new EffectComposer(renderer, rt)
+      composer.addPass(new RenderPass(s, c))
+      bloom = new UnrealBloomPass(new T.Vector2(256, 256), .32, .5, .92); composer.addPass(bloom)
+      composer.addPass(new OutputPass())
+      resize()
+    }
+  }
+  function resize() {
+    const pr = Math.min(quality.pr, devicePixelRatio, 2600 / innerWidth)
+    renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false)
+    composer?.setPixelRatio(pr); composer?.setSize(innerWidth, innerHeight)
+    c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix()
+  }
+  window.addEventListener('resize', resize)
+
+  // ---------------------------------------------------------------- frame
+  const ahead = V(), target = V(), up = V(0, 1, 0), camPos = V(), lastRoot = V(), look = V()
+  let last = performance.now(), fov = 58, shake = 0, screenClock = 0, lastHits = 0
+  const hubWorld = V(), dirV = V()
+  function frame(p, view, preview = false, ghostPose = null, info = null) {
+    const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now
+    const {x, y, h} = p, z = level(x, y), grade = slope(x, y, h), bank = slope(x, y, h + Math.PI / 2)
+    root.position.set(x, z + .021, -y)
+    root.rotation.set(-Math.atan(grade), Math.PI - h, -Math.atan(bank), 'YXZ')
+    const [fl, fr, rl, rr] = p.corners.map(corner => corner.body)
+    body.rotation.x = -.00195 * p.ax - (fl + fr - rl - rr) / (2 * 2.73)
+    body.rotation.z = -.0021 * p.ay + (fl + rl - fr - rr) / (2 * 1.705)
+    body.position.y = (fl + fr + rl + rr) / 4 - .000009 * p.u * p.u
+    for (const wheel of wheels) {
+      const k = (wheel.front ? 0 : 2) + (wheel.left ? 0 : 1)
+      wheel.hub.position.y = .35 + p.corners[k].wheel
+      wheel.hub.rotation.y = wheel.front ? -p.steer : 0; wheel.spin.rotation.x = p.spin % (Math.PI * 2)
+    }
+    steering.rotation.z = -p.steer * 10
+    for (const m of brakes) m.emissiveIntensity = p.brake > .07 ? 2.6 : .14
+
+    // ghost
+    if (ghostPose) {
+      ghost.visible = true
+      const gz = level(ghostPose.x, ghostPose.y)
+      ghost.position.set(ghostPose.x, gz + .021, -ghostPose.y); ghost.rotation.set(-Math.atan(slope(ghostPose.x, ghostPose.y, ghostPose.h)), Math.PI - ghostPose.h, 0, 'YXZ')
+      const d = Math.hypot(ghostPose.x - x, ghostPose.y - y); ghostMat.opacity = clamp((d - 2) / 10, 0, 1) * .22
+    } else ghost.visible = false
+
+    // skidmarks & smoke from each contact patch
+    root.updateMatrixWorld()
+    dirV.set(Math.sin(h), 0, -Math.cos(h))
+    for (const wheel of wheels) {
+      const k = (wheel.front ? 0 : 2) + (wheel.left ? 0 : 1)
+      const onRoad = p.corners[k].surface >= 3
+      const lock = wheel.front ? p.axles[0].lock : p.axles[1].lock
+      const spin = !wheel.front && p.spinning ? .9 : 0
+      const amount = Math.max(lock, spin, p.slide * .9)
+      wheel.hub.getWorldPosition(hubWorld); hubWorld.y = level(hubWorld.x, -hubWorld.z)
+      if (amount > .15 && onRoad && p.u > 3 && !preview) {
+        addSkid(k, hubWorld, dirV, Math.min(1, amount))
+        if (Math.random() < amount * .4) puff(hubWorld, amount)
+      } else lastMark[k] = null
+      if (!onRoad && p.u > 8 && Math.random() < .25 && !preview && p.corners[k].surface === 1) puff(hubWorld, .5)
+    }
+    for (const sp of puffs) if (sp.visible) {
+      sp.life -= dt * .55; if (sp.life <= 0) { sp.visible = false; continue }
+      sp.position.addScaledVector(sp.vel, dt); const sc = 1.2 + (1 - sp.life) * 5; sp.scale.set(sc, sc, 1)
+      sp.material.opacity = sp.life * .3 * sp.amount
+    }
+    for (const r of rotors) r.rotateZ(dt * .9)
+    sky.material.uniforms.time.value = now / 1000
+
+    // live timing on the big screen
+    if (screen && info && (screenClock -= dt) < 0) {
+      screenClock = .25
+      const g = screenCanvas.getContext('2d'); g.fillStyle = '#0b141c'; g.fillRect(0, 0, 512, 288)
+      g.fillStyle = '#d8ff52'; g.font = 'italic 900 40px Arial'; g.fillText('APEX / ' + track.name.toUpperCase(), 24, 60, 470)
+      g.fillStyle = '#fff'; g.font = '900 86px monospace'; g.fillText(info.time, 24, 170)
+      g.font = '700 30px monospace'; g.fillStyle = '#9fb0b8'; g.fillText(info.sub, 24, 240, 470)
+      screenTex.needsUpdate = true
+    }
+
+    // camera
+    let dir = h - (view >= 2 ? 0 : clamp(p.r * .094 + Math.atan2(p.v, Math.max(8, p.u)) * .32, -.21, .21))
+    ahead.set(Math.sin(dir), 0, -Math.cos(dir))
+    const far = view === 1, inside = view >= 2
+    const dist = view === 3 ? -.21 : view === 2 ? -1.35 : far ? 10.6 : 7.1
+    target.copy(root.position).addScaledVector(ahead, -dist)
+    target.y = level(target.x, -target.z) + (view === 3 ? .99 : view === 2 ? 1.1 : far ? 3.7 : 2.75) + (inside ? body.position.y * .25 : 0)
+    if (view === 3) { target.x -= .35 * Math.cos(h); target.z -= .35 * Math.sin(h) }
+    if (inside || preview) camPos.copy(target)
+    else {
+      // carry the camera with the car, then ease it onto the ideal spot: a touch of lag
+      // under braking, acceleration and turn-in without trailing at speed
+      camPos.add(root.position).sub(lastRoot)
+      camPos.lerp(target, 1 - Math.exp(-dt * 7))
+      if (camPos.distanceTo(target) > 8) camPos.copy(target)
+    }
+    lastRoot.copy(root.position)
+    c.position.copy(camPos)
+    look.copy(c.position).addScaledVector(ahead, 25); look.y += grade * 25 - (inside ? 1.12 : far ? 5.2 : 4.4) + p.ax * .014
+    // kerb and speed shake
+    const bump = Math.abs(p.corners[0].bodyV) + Math.abs(p.corners[1].bodyV)
+    shake = shake * .85 + bump * .05 + (p.u > 60 ? .002 : 0)
+    if ((p.hits || 0) > lastHits) shake += Math.min(1.4, (p.impactSpeed || 0) * .08)
+    lastHits = p.hits || 0
+    if (!preview) { c.position.y += (Math.random() - .5) * shake * (inside ? .6 : .3); c.position.x += (Math.random() - .5) * shake * .2 }
+    if (preview) {
+      const turn = now * .00013
+      c.position.copy(root.position).add(V(5.15 * Math.sin(turn), 1.46, 5.15 * Math.cos(turn)))
+      look.copy(root.position); look.y += .62
+      const sideOff = innerWidth > 700 ? 1.32 : 0
+      look.x -= sideOff * Math.cos(turn); look.z += sideOff * Math.sin(turn)
+    }
+    const wantFov = preview ? 58 : (inside ? 66 : 58) + clamp(p.u - 30, 0, 50) * .14
+    fov += (wantFov - fov) * Math.min(1, dt * 3); if (Math.abs(c.fov - fov) > .01) { c.fov = fov; c.updateProjectionMatrix() }
+    c.up.copy(up); c.lookAt(look)
+    sun.target.position.copy(root.position); sun.position.copy(root.position).add(V(...cond.sun).normalize().multiplyScalar(120))
+    sky.position.copy(c.position)
+    if (composer && quality.post) composer.render(); else renderer.render(s, c)
+  }
+  function flash(color) { world?.lights.forEach(l => { l.material.color.set(color); }); setTimeout(() => world?.lights.forEach(l => l.material.color.set(0x3a0a0a)), 3000) }
+  setQuality('high')
+  return {frame, loadTrack, setQuality, flash, renderer, camera: c, scene: s, get world() { return world }}
+}

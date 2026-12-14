@@ -1,0 +1,362 @@
+import {shaftRPM, redline, tractiveForce, brakeAxle, kerbHeight, suspension, slipCurve} from './dynamics.js'
+import {CatmullRomCurve3, Vector3} from 'three'
+import {buildLayout} from './layout.js'
+
+export const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
+export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
+const G = 9.81, m = 1340
+const DRAG = [1.9, 3.6, .25], GRIP = [.64, .42, 1.12]
+
+// ---------------------------------------------------------------------------
+// Track state. These are live ES-module bindings: importers see the active track.
+export let track = null, reversed = false
+export let road = [], N = 0, length = 0, step = 2
+export let corners = [], sectors = [0, 0, 0], bounds = null
+export let profile = null        // reference speed (m/s) per road index, for hints and flying starts
+export let level = () => 0       // ground height at world (x, y)
+
+export const at = i => road[(i % N + N) % N]
+export const offset = (i, w) => { const a = at(i); return [a.x + a.dy * w, a.y - a.dx * w] }
+
+// Original Glenmore terrain, kept analytic so the circuit drives exactly as before.
+const rolling = (x, y) => 8*Math.sin(x/143)*Math.cos(y/162) + 5*Math.sin(y/115) + 1.4*Math.sin((x+y)/86)
+
+export function setTrack(def, rev = false) {
+  track = def; reversed = rev
+  let pts, elevAt = null
+  if (def.segments) {
+    const L = buildLayout(def.segments)
+    def._layout = L
+    pts = L.points
+    if (rev) pts = [pts[0], ...pts.slice(1).reverse()]
+    // elevation by distance in the driving direction
+    elevAt = rev ? s => L.elevation(L.length - s) : s => L.elevation(s)
+  } else {
+    pts = def.points
+    if (rev) pts = [pts[0], ...pts.slice(1).reverse()]
+  }
+  const curve = new CatmullRomCurve3(pts.map(([x, y]) => new Vector3(x, y, 0)), true, 'centripetal')
+  curve.arcLengthDivisions = Math.max(4000, Math.round(pts.length * 8))
+  length = curve.getLength(); N = Math.round(length / 2); step = length / N
+  road = Array.from({length: N}, (_, i) => {
+    const {x, y} = curve.getPointAt(i / N), v = curve.getTangentAt(i / N)
+    return {x, y, dx: v.x, dy: v.y, h: Math.atan2(v.x, v.y), s: i * step}
+  })
+  // curvature (1/m, + = right), smoothed
+  for (let i = 0; i < N; i++) road[i].k = wrap(at(i + 4).h - at(i - 4).h) / (step * 8)
+  bounds = road.reduce((b, p) => ({x0: Math.min(b.x0, p.x), x1: Math.max(b.x1, p.x), y0: Math.min(b.y0, p.y), y1: Math.max(b.y1, p.y)}), {x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9})
+  bounds.cx = (bounds.x0 + bounds.x1) / 2; bounds.cy = (bounds.y0 + bounds.y1) / 2
+  bounds.r = Math.hypot(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0) / 2
+
+  if (elevAt) level = heightField(i => elevAt(road[i].s))
+  else level = rolling
+  for (let i = 0; i < N; i++) road[i].z = level(road[i].x, road[i].y)
+  // vertical curvature (1/m, + = compression) for load transfer over crests and dips
+  for (let i = 0; i < N; i++) {
+    let kv = 0
+    for (let j = -3; j <= 3; j++) kv += (at(i + j + 3).z - 2 * at(i + j).z + at(i + j - 3).z) / (9 * step * step)
+    road[i].kv = clamp(kv / 7, -.02, .02)
+  }
+  sectors = [0, Math.round(N / 3), Math.round(2 * N / 3)]
+  findCorners()
+  buildProfile()
+  assignSurfaces()
+}
+
+// Run-off and kerbs: kerbs only through corners; outside of slow corners is gravel,
+// faster corners get striped tarmac run-off, everything else is grass.
+export const GRASS = 0, GRAVEL = 1, TARMAC = 2
+function assignSurfaces() {
+  for (const p of road) { p.kerb = false; p.run = [GRASS, GRASS] }
+  for (const c of corners) {
+    const len = (c.end - c.start + N) % N
+    for (let j = -12; j <= len + 12; j++) at(c.start + j).kerb = true
+    const outside = c.sign > 0 ? 0 : 1, type = c.radius < 110 ? GRAVEL : c.radius < 450 ? TARMAC : GRASS
+    if (type === GRASS) continue
+    for (let j = -8; j <= len + 28; j++) at(c.start + j).run[outside] = type
+  }
+}
+
+// Height grid: the road is flat across its width and the terrain eases into
+// an interpolated landscape further out.
+function heightField(roadZ) {
+  const cell = 5, margin = 700
+  const x0 = bounds.x0 - margin, y0 = bounds.y0 - margin
+  const nx = Math.ceil((bounds.x1 - bounds.x0 + 2 * margin) / cell) + 1, ny = Math.ceil((bounds.y1 - bounds.y0 + 2 * margin) / cell) + 1
+  const grid = new Float32Array(nx * ny)
+  const zs = road.map((_, i) => roadZ(i))
+  // spatial hash of road points
+  const B = 24, hash = new Map()
+  road.forEach((p, i) => { const k = Math.floor(p.x / B) + ',' + Math.floor(p.y / B); (hash.get(k) || hash.set(k, []).get(k)).push(i) })
+  const samples = road.filter((_, i) => i % 12 === 0).map((p, j) => [p.x, p.y, zs[j * 12]])
+  const smooth = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+  for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+    const x = x0 + gx * cell, y = y0 + gy * cell
+    let best = 1e9, bz = 0
+    const cx = Math.floor(x / B), cy = Math.floor(y / B)
+    for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) {
+      const list = hash.get((cx + a) + ',' + (cy + b)); if (!list) continue
+      for (const i of list) { const d = (road[i].x - x) ** 2 + (road[i].y - y) ** 2; if (d < best) { best = d; bz = zs[i] } }
+    }
+    const d = Math.sqrt(best)
+    // inverse-distance landscape through the track heights, plus gentle undulation away from the road
+    let w = 0, z = 0
+    for (const [sx, sy, sz] of samples) { const q = 1 / ((sx - x) ** 2 + (sy - y) ** 2 + 900); w += q; z += q * sz }
+    const land = z / w + (1.8 * Math.sin(x / 61) * Math.cos(y / 73) + 1.2 * Math.sin((x - y) / 47)) * smooth(40, 160, d)
+    grid[gy * nx + gx] = d > 1e8 ? land : bz + (land - bz) * smooth(16, 95, d)
+  }
+  return (x, y) => {
+    const fx = clamp((x - x0) / cell, 0, nx - 1.001), fy = clamp((y - y0) / cell, 0, ny - 1.001)
+    const ix = fx | 0, iy = fy | 0, u = fx - ix, v = fy - iy, o = iy * nx + ix
+    return (grid[o] * (1 - u) + grid[o + 1] * u) * (1 - v) + (grid[o + nx] * (1 - u) + grid[o + nx + 1] * u) * v
+  }
+}
+
+function findCorners() {
+  corners = []
+  let i0 = 0
+  while (i0 < N && Math.abs(at(i0).k) > 1 / 300) i0++ // start scanning on a straight
+  let cur = null
+  for (let n = 0; n <= N; n++) {
+    const i = (i0 + n) % N, k = road[i].k
+    if (Math.abs(k) > 1 / 300) {
+      const sign = Math.sign(k)
+      if (cur && cur.sign === sign && i0 + n - cur.endN < 12) { cur.endN = i0 + n; if (Math.abs(k) > cur.peak) { cur.peak = Math.abs(k); cur.apex = i } }
+      else { cur && corners.push(cur); cur = {sign, startN: i0 + n, endN: i0 + n, peak: Math.abs(k), apex: i} }
+    }
+  }
+  cur && corners.push(cur)
+  corners = corners.filter(c => (c.endN - c.startN) * step > 10 || c.peak > 1 / 120).map(c => ({
+    sign: c.sign, start: c.startN % N, end: c.endN % N, apex: c.apex, radius: 1 / c.peak, span: (c.endN - c.startN) * step,
+  }))
+}
+
+// Car capability used by the advisor and flying starts (measured from this model).
+export const lateralLimit = v => 11.3 + .0018 * v * v
+export const brakeLimit = v => 11 + .0015 * v * v
+
+function buildProfile() {
+  const cap = new Float32Array(N)
+  for (let i = 0; i < N; i++) {
+    const k = Math.abs(road[i].k)
+    // v^2 k = 11.3 + .0018 v^2  ->  v^2 = 11.3 / (k - .0018)
+    cap[i] = k > .0019 ? Math.min(85, Math.sqrt(11.3 / (k - .0018))) : 85
+  }
+  // brake: the fastest you can be going and still make every corner ahead
+  const brake = Float32Array.from(cap)
+  for (let n = 2 * N; n >= 0; n--) { const i = n % N, j = (i + 1) % N; brake[i] = Math.min(brake[i], Math.sqrt(brake[j] ** 2 + 2 * brakeLimit(brake[j]) * step)) }
+  // v: a realistic lap speed, adding the acceleration limit out of each corner
+  const v = Float32Array.from(brake)
+  for (let n = 0; n <= 2 * N; n++) { const i = n % N, j = (i + N - 1) % N; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * Math.max(1.5, 9 - .0016 * v[j] ** 2) * step)) }
+  profile = {cap, brake, v}
+  for (const c of corners) {
+    c.speed = Math.min(...Array.from({length: Math.max(1, ((c.end - c.start + N) % N) + 1)}, (_, j) => cap[(c.start + j) % N]))
+    let b = c.start, n = 0
+    while (n < 200 && brake[(b - 1 + N) % N] > brake[b] + .05 && brake[(b - 1 + N) % N] < 84.9) { b = (b - 1 + N) % N; n++ }
+    c.brakeStart = b; c.brakeLength = n * step
+  }
+}
+
+// ---------------------------------------------------------------------------
+export function spawn(i = 0, speed = 0) {
+  const a = at(i)
+  const p = {corners: Array.from({length: 4}, () => ({wheel: 0, body: 0, wheelV: 0, bodyV: 0, grip: 1.39, loadScale: 1})),
+    axles: Array.from({length: 2}, () => ({speed, pressure: 1, active: false, lock: 0})),
+    x: a.x, y: a.y, h: a.h, u: speed, v: 0, r: 0, ax: 0, ay: 0, side: 0, i: (i % N + N) % N, steer: 0, gas: 0, brake: 0,
+    gear: 1, rpm: 1300, load: 0, boost: 0, cut: 0, blip: 0, abs: false, tc: false, absTime: 0, tcTime: 0, spinning: false,
+    auto: true, clock: 0, lap: 0, gate: 0, splits: [], invalid: false, spin: 0, impact: 0, stopped: 0, slide: 0,
+    rear: 0, front: 0, lockF: 0, kx: 0, ky: 0, impactSpeed: 0, hits: 0}
+  if (speed > 0) { let g = 1; while (g < 6 && shaftRPM(speed, g) > 6900) g++; p.gear = g; p.rpm = shaftRPM(speed, g) }
+  return p
+}
+export function shift(p, d) {
+  let g = p.gear + d
+  if (p.gear === -1 && d > 0) { if (p.u > -1) { p.gear = 1; p.cut = .1 } return }
+  if (g < 1) { if (p.u < 1 && p.gear === 1) { p.gear = -1; p.cut = .2 } return }
+  if (p.cut > 0 || g > 6 || shaftRPM(p.u, g) > redline * .998) return
+  p.gear = g; p.cut = d > 0 ? .085 : .102; p.blip = d < 0 ? .145 : 0
+}
+
+// settings: {abs: 0..2, tc: 0..2, assist: bool, grip: 1 dry / .88 damp}
+export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: true, grip: 1}) {
+  const {u, v, r} = p, off = Math.abs(p.side) > 7.55, surface = at(p.i).run[p.side < 0 ? 0 : 1]
+  const follow = (a, b, k) => a + (b - a) * (1 - Math.exp(-dt * k))
+  p.impact = Math.max(0, p.impact - dt); p.cut = Math.max(0, p.cut - dt); p.blip = Math.max(0, p.blip - dt)
+
+  // Reverse: in auto, holding brake at a standstill engages R; brake then backs up.
+  let gasIn = input.gas, brakeIn = input.brake
+  if (p.auto) {
+    if (p.gear >= 1 && Math.abs(p.u) < .3 && brakeIn > .5 && gasIn < .1) { p.stopped += dt; if (p.stopped > .45) { p.gear = -1; p.stopped = 0 } }
+    else if (p.gear === -1 && gasIn > .3 && p.u > -.5) { p.gear = 1; p.stopped = 0 }
+    else p.stopped = 0
+    if (p.gear === -1) [gasIn, brakeIn] = [brakeIn, gasIn]
+  }
+  p.gas = follow(p.gas, gasIn, gasIn > p.gas ? 6 : 14); p.brake = follow(p.brake, brakeIn, brakeIn > p.brake ? 12 : 9)
+
+  const sp = Math.abs(u)
+  const limit = settings.assist ? Math.min(.52, .024 + 114 / (u * u + 150)) : Math.min(.52, .045 + 205 / (u * u + 150))
+  const target = limit * input.steer
+  p.steer = follow(p.steer, target, input.steer === 0 || target * p.steer < 0 ? 13 : 6.5)
+
+  if (p.gear === -1) { reverseTick(p, dt); track3(p, dt, finish); return }
+
+  if (p.auto) {
+    if ((p.rpm > 7630 && p.gas > .4) || (p.rpm > 6600 && p.gas > .05 && p.gas < .5 && shaftRPM(u, p.gear + 1) > 4200)) shift(p, 1)
+    else if (p.rpm < (p.brake > .15 ? 5100 : 4350) && p.gear > 1 && shaftRPM(u, p.gear - 1) < 7400) shift(p, -1)
+  }
+  const wheelRPM = shaftRPM(u, p.gear)
+  p.rpm = follow(p.rpm, Math.min(8000, Math.max(1300 + p.gas * 1650, wheelRPM) + (p.blip ? 370 : 0) + (p.spinning ? 900 * p.gas : 0)), 19)
+  p.load = p.cut || p.brake > .09 || wheelRPM >= redline ? 0 : p.gas
+  p.boost = follow(p.boost, p.load * Math.min(1, p.rpm / 4300), 5)
+
+  // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
+  const down = 2.4 * u * u
+  const crest = clamp(1 + u * u * at(p.i).kv / G, .3, 1.9)
+  const contact = p.corners.map(c => c.grip * c.loadScale * settings.grip)
+  const transfer = clamp(m * p.ax * .30 / 2.73, -2900, 2900)
+  const F = .5 * (contact[0] + contact[1]) * ((.465 * m * G + .43 * down) * crest - transfer)
+  const R = .5 * (contact[2] + contact[3]) * ((.535 * m * G + .57 * down) * crest + transfer)
+  const af = p.steer - Math.atan2(v + 1.46 * r, Math.max(u, 5)), ar = -Math.atan2(v - 1.27 * r, Math.max(u, 5))
+  let fy = F * Math.tanh(af * 95000 / F), ry = R * Math.tanh(ar * 133000 / R)
+  const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
+  const brake = p.brake * 29800
+  const front = -brakeAxle(p.axles[0], u, brake * .65, F, fy, dt, settings.abs)
+  const rearBrake = brakeAxle(p.axles[1], u, brake * .35, R, ry, dt, settings.abs)
+  const absNow = p.axles.some(axle => axle.active)
+  p.absTime = absNow ? p.absTime + dt : 0; p.abs = p.absTime > .08
+  p.lockF = Math.max(p.axles[0].lock, p.axles[1].lock)
+
+  // Traction: high TC keeps drive inside the friction circle, low lets it slip a little,
+  // off lets the rears spin and give up their side grip.
+  const TC = [null, .62, .86][settings.tc]
+  const request = drive - rearBrake - (1 - p.load) * Math.min(u * 85, 740)
+  let rear
+  if (TC) {
+    const cap = Math.sqrt(Math.max(0, R * R - TC * ry * ry)) * (settings.tc === 1 ? 1.06 : 1)
+    const tcNow = request > cap && drive > 0
+    p.tcTime = tcNow ? p.tcTime + dt : 0; p.tc = p.tcTime > .08
+    rear = clamp(request, -R * .98, cap); p.spinning = false
+  } else {
+    p.tc = false
+    p.spinning = request > R * .98 && drive > 0
+    rear = p.spinning ? R * slipCurve(.45) * .95 : clamp(request, -R * .98, R * .98)
+  }
+  fy *= Math.sqrt(Math.max(0, 1 - (front / F) ** 2)) * (1 - .72 * p.axles[0].lock)
+  ry *= Math.sqrt(Math.max(0, 1 - (rear / R) ** 2)) * (p.spinning ? .3 : 1) * (1 - .72 * p.axles[1].lock)
+  p.front = front; p.rear = rear
+  const lateral = fy * Math.cos(p.steer) + front * Math.sin(p.steer)
+  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - .79 * u * u) / m - (off ? DRAG[surface] : .16)
+  ax -= G * slope(p.x, p.y, p.h) * Math.min(u, 1); const ay = (lateral + ry) / m
+  if (u < .02 && ax < 0) ax = 0
+  p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
+  p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
+  p.r = r + (1.46 * lateral - 1.27 * ry - (2100 + 3400 * p.brake) * r) / 1910 * dt
+  if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * 1.27, 45 * k) }
+  p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
+  p.spin += p.u * dt / .34
+  track3(p, dt, finish)
+}
+
+// simple kinematic reverse, up to ~15 km/h
+function reverseTick(p, dt) {
+  const follow = (a, b, k) => a + (b - a) * (1 - Math.exp(-dt * k))
+  p.rpm = follow(p.rpm, 1300 + p.gas * 3000, 8); p.load = p.gas; p.boost = 0; p.abs = p.tc = p.spinning = false
+  let speed = -p.u
+  speed = follow(speed, p.gas * 4.2, 1.4)
+  if (p.brake > .1) speed = Math.max(0, speed - dt * 9 * p.brake)
+  p.u = -speed; p.v = 0; p.r = p.u * Math.tan(p.steer) / 2.73; p.ax = 0; p.ay = 0; p.slide = 0; p.lockF = 0
+  p.spin += p.u * dt / .34
+}
+
+function track3(p, dt, finish) {
+  p.h += p.r * dt
+  p.x += (p.u * Math.sin(p.h) + p.v * Math.cos(p.h) + p.kx) * dt; p.y += (p.u * Math.cos(p.h) - p.v * Math.sin(p.h) + p.ky) * dt
+  const fade = Math.exp(-dt * 4.5); p.kx *= fade; p.ky *= fade
+  const prev = p.i; let min = Infinity
+  for (let j = prev - 4; j <= prev + 4; j++) { const a = at(j), d = (p.x - a.x) ** 2 + (p.y - a.y) ** 2; if (d < min) { min = d; p.i = (j + N) % N } }
+  const a = at(p.i); p.side = (p.x - a.x) * a.dy - (p.y - a.y) * a.dx
+  // Sample each contact patch relative to its local track normal.
+  for (let k = 0; k < 4; k++) {
+    const forward = k < 2 ? 1.43 : -1.30, right = k % 2 ? .855 : -.85
+    const dx = forward * Math.sin(p.h) + right * Math.cos(p.h), dy = forward * Math.cos(p.h) - right * Math.sin(p.h)
+    const cx = p.x + dx, cy = p.y + dy
+    const section = at(p.i + Math.round(((cx - a.x) * a.dx + (cy - a.y) * a.dy) / step))
+    const sd = (cx - section.x) * section.dy - (cy - section.y) * section.dx, distance = Math.abs(sd)
+    const run = section.run[sd < 0 ? 0 : 1]
+    p.corners[k].grip = distance > 7.93 ? GRIP[run] : distance >= 6.94 ? (section.kerb ? 1.13 : run === TARMAC ? 1.2 : .8) : 1.39
+    p.corners[k].surface = distance > 7.93 ? run : distance >= 6.94 && section.kerb ? 3 : 4
+    suspension(p.corners[k], section.kerb ? kerbHeight(distance) : 0, dt)
+  }
+  if (p.lap) p.clock += dt
+  if (Math.abs(p.side) > 8.2) p.invalid = true
+  // Barrier contact: the car's footprint reaches ~1.4 m beyond its centre at an angle.
+  const reach = 13.75 + .6 * Math.abs(Math.sin(wrap(p.h - a.h)))
+  if (Math.abs(p.side) > 13.75 - (reach - 13.75)) collide(p, a, reach)
+  // sector gates (thirds); the lap only counts if every gate was passed in order
+  if (p.lap && p.i > prev && p.i - prev < 5 && p.gate < 2 && p.i >= sectors[p.gate + 1]) { p.gate++; p.splits[p.gate - 1] = p.clock }
+  if (prev > N - 5 && p.i < 5 && Math.abs(wrap(p.h - a.h)) < 1.5 && p.u > 0) {
+    if (p.gate === 2 && p.lap) { p.splits[2] = p.clock; finish?.(p.clock, p.invalid, p.splits.slice()) }
+    if (!p.lap || p.gate === 2) { p.clock = 0; p.lap++; p.gate = 0; p.invalid = false; p.splits = [] }
+  }
+}
+
+// Bounce off the wall: reflect the velocity into the wall with some restitution,
+// scrub speed along it, and kick the car into a spin away from the barrier.
+function collide(p, a, reach) {
+  const s = Math.sign(p.side)
+  const nx = -a.dy * s, ny = a.dx * s                       // unit normal from the wall back to the track
+  const fx = Math.sin(p.h), fy = Math.cos(p.h), rx = Math.cos(p.h), ry = -Math.sin(p.h)
+  let vx = p.u * fx + p.v * rx + p.kx, vy = p.u * fy + p.v * ry + p.ky
+  const vn = vx * nx + vy * ny                              // < 0 when moving into the wall
+  const push = Math.abs(p.side) - (13.75 - (reach - 13.75)) + .02
+  p.x += nx * push; p.y += ny * push
+  if (vn >= -.2) return
+  const hit = -vn
+  const e = clamp(.42 - hit * .006, .18, .42)               // harder hits bounce relatively less
+  const tx = vx - vn * nx, ty = vy - vn * ny                // tangential part
+  const scrub = clamp(1 - hit * .022, .55, .95)
+  vx = tx * scrub; vy = ty * scrub
+  // body keeps the scrubbed sliding velocity; the rebound is a decaying world-space kick
+  p.u = Math.max(0, vx * fx + vy * fy); p.v = vx * rx + vy * ry
+  p.kx = nx * hit * e * 1.4; p.ky = ny * hit * e * 1.4
+  // nose or tail hitting first yaws the car away from the wall
+  const nose = Math.sign((fx * -nx + fy * -ny) || 1)
+  p.r = p.r * .35 - s * nose * clamp(hit * .045, 0, 1.6)
+  p.impact = .5; p.impactSpeed = hit; p.hits = (p.hits || 0) + 1
+  p.corners.forEach(c => { c.bodyV += (Math.random() - .5) * hit * .03; c.wheelV += (Math.random() - .5) * hit * .05 })
+}
+
+export function slope(x, y, h) {
+  const dx = Math.sin(h), dy = Math.cos(h)
+  return (level(x + dx, y + dy) - level(x - dx, y - dy)) * .5
+}
+
+// Brake advisor: compares speed with the reference braking curve a short reaction time ahead.
+// Returns null, or {dir, speed} with the target corner speed in m/s.
+export function advice(p, grip = 1) {
+  if (p.u < 12 || !profile) return null
+  const ahead = Math.round(p.u * .3 / step) + 1
+  const ref = profile.brake[(p.i + ahead) % N] * Math.sqrt(grip)
+  if (p.u < ref + 1) return null
+  // name the corner you actually have to slow down for: the one needing the hardest braking
+  let best = null
+  for (const c of corners) {
+    const inside = (p.i - c.start + N) % N <= (c.end - c.start + N) % N
+    const d = inside ? 0 : (c.start - p.i + N) % N
+    const v = c.speed * Math.sqrt(grip)
+    if (d * step > 420 || v >= p.u) continue
+    const need = (p.u * p.u - v * v) / (2 * Math.max(4, d * step))
+    if (!best || need > best.need) best = {need, c}
+  }
+  if (!best) return null
+  return {dir: best.c.sign > 0 ? 'Right' : 'Left', speed: best.c.speed * Math.sqrt(grip)}
+}
+
+// Index a flying lap should start from: as far back as possible on the approach to the line (≤ 240 m)
+export function flyingStart() {
+  let i = 0, n = 0
+  while (n * step < 240 && Math.abs(at(i - 1).k) < 1 / 220) { i--; n++ }
+  i = Math.max(i, -Math.round(240 / step))
+  const idx = (i + N) % N
+  return {i: idx, speed: Math.min(profile.v[idx], 62) * .92}
+}

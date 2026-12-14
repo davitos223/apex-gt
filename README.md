@@ -1,29 +1,67 @@
-# APEX GT · Glenmore Park
+# APEX GT
 
-A browser driving game featuring the Lamborghini Temerario GT3 at Glenmore Park. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Switch views on the next lap to see how the same corner looks from a different angle.
+A browser time-trial game with the Lamborghini Temerario GT3. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Chase your ghost, beat your sectors and climb your own leaderboard.
 
 **[Play APEX GT in your browser](https://davitos223.github.io/apex-gt/drive.html)**
 
-## Driving controls
+## Circuits
+
+| Circuit | Length | Character |
+| --- | --- | --- |
+| Glenmore Park | 2.25 km | Compact parkland circuit, flowing and technical |
+| Ridgeway Ring | 3.65 km | Fast hillside circuit: La Source hairpin, an Eau Rouge-style compression, Becketts-style esses, a Loews hairpin, a blind Corkscrew drop, a Carousel, a Bus Stop chicane and a Parabolica onto the straight |
+
+Both run forward or reversed, in clear, golden-hour, overcast or damp conditions (damp has less grip and its own leaderboard).
+
+![Ridgeway Ring layout](docs/ridgeway-sketch.svg)
+
+## Controls
 
 | Input | Action |
 | --- | --- |
-| W / S | Throttle / brake |
+| W / S | Throttle / brake (hold brake at a stop for reverse) |
 | A / D | Steer left / right |
-| C | Change view |
+| Q / E | Shift down / up (M toggles auto / manual) |
+| C | Change view: chase, far chase, bonnet, cockpit |
+| T | Restart on a flying lap |
 | R | Recover the car |
-| Esc | Pause |
+| G | Ghost on / off |
+| Esc | Pause and settings |
 
-## Run the development build
+Gamepads use the standard layout. Wheels and pedals can be bound in **Settings → Controls**, with sensitivity, dead zone and linearity. Phones get touch buttons and optional tilt steering.
 
-From the repository root, start the game with Python:
+## Settings
+
+- **Audio:** master volume.
+- **Assists:** ABS and traction control (off, low, high), steering assist, braking hints, ghost.
+- **Graphics:** low, medium, high (bloom), ultra (4K shadows).
+
+## Development
+
+Requires Node 22.
 
 ```sh
-python -m http.server 8000 --bind 127.0.0.1 --directory dist
+npm install
+npm run dev        # http://127.0.0.1:5173/drive.html
+npm run build      # production build in dist/
+npm run sim        # headless autopilot laps on every track and direction
 ```
 
-On Windows, you can use `py` in place of `python`. Open the [driving session](http://127.0.0.1:8000/drive.html) in a WebGL-capable browser.
+GitHub Actions builds and deploys `dist/` to GitHub Pages on every push to `main`.
+
+### Project layout
+
+- `src/handling.js`: track state, vehicle physics, collisions, run-off surfaces, braking reference.
+- `src/dynamics.js`: engine, gearing, tyre slip curve, ABS, suspension.
+- `src/layout.js`, `src/tracks.js`: circuit definitions (Ridgeway is built from straights and arcs that close automatically).
+- `src/track.js`: procedural world (road, kerbs, gravel, barriers, trees, signage).
+- `src/circuit.js`: renderer, sky, lighting, conditions, ghost, skidmarks, smoke, post-processing.
+- `src/race.js`: game loop, input, HUD, sectors, delta, leaderboard, settings.
+- `tools/blender/build_ridgeway.py`: Blender script that models the Ridgeway scenery (pits, tower, grandstands, bridges, marshal posts, farms, wind turbines) into `public/ridgeway-props.glb`. Rebuild with `npm run build-props` (needs `blender` on PATH).
+- `tools/design-track.mjs`: checks a layout (clearances, gradients) and draws the sketch.
+
+The car model is compressed with meshopt and WebP (36 MB → 9 MB). Run `npm run compress-model` against the original GLB to rebuild it.
 
 ## Asset permissions
 
-The car model, audio and artwork are used with permission for this game.
+The car model, audio and artwork are used with permission for this game. Model: [BMW'S Lost Proxy on Sketchfab](https://sketchfab.com/3d-models/lamborghini-temerario-gt3-f2ef014ab11f4f33b27042a2abcde5f8), CC BY 4.0.

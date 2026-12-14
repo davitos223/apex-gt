@@ -1,0 +1,77 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>APEX GT • Time trial</title>
+<meta name="theme-color" content="#0c1416">
+<link rel=stylesheet href="./src/drive.css">
+<canvas id=scene></canvas><canvas id=world></canvas>
+<div id=hud hidden>
+ <header>
+  <div id=clock>
+   <small id=lap>OUT LAP</small> <span id=time>0:00.000</span> <span id=delta></span>
+   <div id=sectors><span></span><span></span><span></span></div>
+   <small id=best></small>
+  </div>
+  <div id=controls><button id=sound>Audio on</button><button id=cam>View</button><button id=restart title="Restart lap (T)">Restart</button><button id=pause aria-label=Pause>Ⅱ</button></div>
+ </header>
+ <div id=alert></div>
+ <footer><div></div><div id=dash><b id=gear>1</b><span id=speed>0</span> <small>km/h</small><div id=line><div id=rpm></div><i></i><i></i><i></i><i></i><i></i></div><small id=status></small><div id=aids><span id=absl>ABS</span><span id=tcl>TC</span><span id=autol>AUTO</span></div></div></footer>
+ <div id=touch><div id=steerpad><button data-code=KeyA aria-label="Steer left">◀</button> <button data-code=KeyD aria-label="Steer right">▶</button></div><div><button data-code=KeyS>Brake</button> <button data-code=KeyW>Gas</button></div></div>
+</div>
+
+<div id=veil><main>
+ <small><b>/// APEX GT</b> &nbsp; / &nbsp; <span id=mode>Time trial</span></small>
+ <h1 id=title>GLENMORE<br><b>PARK</b></h1>
+ <small id=facts></small>
+ <div id=menu>
+  <div class=pick id=tracks></div>
+  <div class=row>
+   <label>Direction<select id=direction><option value=f>Forward</option><option value=r>Reverse</option></select></label>
+   <label>Conditions<select id=conditions></select></label>
+  </div>
+ </div>
+ <p id=tip>Brake before the turn, ease off as you steer and feed in the throttle as you unwind the wheel.</p>
+ <div id=keys><b>W S</b> Throttle / brake &nbsp; <b>A D</b> Steer &nbsp; <b>C</b> View<br><b>T</b> Restart lap &nbsp; <b>R</b> Recover &nbsp; <b>G</b> Ghost &nbsp; <b>Esc</b> Pause<br><b>M</b> Auto / manual &nbsp; <b>Q E</b> Shift down / up</div>
+ <div class=row><button id=go>Start run →</button><button id=open-settings>Settings</button><button id=open-board>Leaderboard</button><a href="./">Assembly lab</a></div>
+ <p id=version></p><p id=note>Gamepad or wheel · bind your axes in Settings → Controls</p>
+</main></div>
+
+<aside id=settings class=panel hidden>
+ <button class=close aria-label="Close settings">×</button>
+ <h2>Settings</h2>
+ <nav class=tabs><button data-tab=audio class=on>Audio</button><button data-tab=assists>Assists</button><button data-tab=controls>Controls</button><button data-tab=graphics>Graphics</button></nav>
+ <section data-tab=audio>
+  <label>Master volume <output id=volume-out></output><input id=volume type=range min=0 max=100></label>
+  <p class=hint>Engine, tyres and wind. M mutes in the HUD with the audio button.</p>
+ </section>
+ <section data-tab=assists hidden>
+  <label>ABS<select id=abs><option value=0>Off · wheels can lock</option><option value=1>Low · more slip</option><option value=2>High</option></select></label>
+  <label>Traction control<select id=tc><option value=0>Off · rears can spin</option><option value=1>Low</option><option value=2>High</option></select></label>
+  <label class=check><input id=assist type=checkbox> Steering assist <span>limits lock at speed so you can't overdrive the front</span></label>
+  <label class=check><input id=hints type=checkbox> Braking hints</label>
+  <label class=check><input id=ghost type=checkbox> Ghost of your best lap</label>
+  <p class=hint>Lap times are stored per track, direction and conditions, with the aids you used.</p>
+ </section>
+ <section data-tab=controls hidden>
+  <label>Steering sensitivity <output></output><input id=sens type=range min=50 max=150></label>
+  <label>Steering dead zone <output></output><input id=dead type=range min=0 max=25></label>
+  <label>Steering linearity <output></output><input id=gamma type=range min=100 max=200></label>
+  <label class=check><input id=tilt type=checkbox> Tilt to steer (phones and tablets)</label>
+  <h3>Controller / wheel</h3>
+  <p id=pad class=hint>No controller detected. Press a button on it.</p>
+  <div class=row><button id=bind-steer>Bind steering</button><button id=bind-gas>Bind throttle</button><button id=bind-brake>Bind brake</button><button id=bind-reset>Reset</button></div>
+  <p id=bind-msg class=hint></p>
+  <div id=meters><label>Steer<meter id=m-steer min=-1 max=1></meter></label><label>Throttle<meter id=m-gas min=0 max=1></meter></label><label>Brake<meter id=m-brake min=0 max=1></meter></label></div>
+ </section>
+ <section data-tab=graphics hidden>
+  <label>Quality<select id=quality><option value=low>Low</option><option value=medium>Medium</option><option value=high>High · bloom</option><option value=ultra>Ultra · 4K shadows</option></select></label>
+  <p class=hint>Lower quality if the frame rate drops on a laptop or phone.</p>
+ </section>
+</aside>
+
+<aside id=board class=panel hidden>
+ <button class=close aria-label="Close leaderboard">×</button>
+ <h2>Leaderboard</h2>
+ <p id=board-key class=hint></p>
+ <table><thead><tr><th>#</th><th>Lap</th><th>S1</th><th>S2</th><th>S3</th><th>Aids</th><th>Date</th></tr></thead><tbody id=board-rows></tbody></table>
+ <div class=row><button id=board-clear>Clear this board</button></div>
+ <p class=hint>Your laps on this device. Online leaderboards need a server, which GitHub Pages can't host.</p>
+</aside>
+<script type=module src="./src/race.js"></script></html>
