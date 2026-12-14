@@ -16,12 +16,12 @@ def fine(c, rpm):
 
 def pick(target, on, used):
     best = None
-    for i in range(3, len(T) - 10):
-        seg = RPM[i:i + 8]
-        if not OK[i:i + 8].all() or abs(seg.mean() / target - 1) > .035: continue
-        sl = slope[i:i + 8].mean()
-        if on and not (150 < sl < 3000): continue
-        if not on and not (-4000 < sl < -150): continue
+    for i in range(3, len(T) - 22):
+        seg = RPM[i:i + 18]
+        if not OK[i:i + 18].all() or abs(seg.mean() / target - 1) > .035: continue
+        sl = slope[i:i + 18].mean()
+        if on and not (100 < sl < 1800): continue
+        if not on and not (-2500 < sl < -100): continue
         if any(abs(T[i] - u) < 3 for u in used): continue
         sc = -abs(seg.mean() / target - 1) * 10 - abs(sl) / 4000
         if best is None or sc > best[0]: best = (sc, i)
@@ -30,20 +30,20 @@ def pick(target, on, used):
 def build(name, target, on=True, used=[]):
     got = pick(target, on, used)
     if not got: print(name, 'none near', target); return None
-    i = got[1]; used.append(T[i]); a, b = int(T[i] * r), int((T[i] + .8) * r)
+    i = got[1]; used.append(T[i]); a, b = int(T[i] * r), int((T[i] + 1.8) * r)
     times = np.arange(a, b, 640); fit = []
     for c in times: fit.append(fine(c, np.interp(c / r, T, RPM)))
     fit = s.savgol_filter(fit, 9, 2); ref = float(np.median(fit))
     ph = np.cumsum(np.interp(np.arange(a, b), times, fit) / ref); y = np.interp(np.arange(int(ph[-1])), ph, x[a:b])
-    n_x = int(.08 * r); per = r * 120 / ref; bestc = (-9, 0)
-    for k in range(2, 16):
+    n_x = int(.15 * r); per = r * 120 / ref; bestc = (-9, 0)
+    for k in range(2, 120):
         c0 = round(len(y) - n_x - k * per)
         for j in range(c0 - 12, c0 + 13):
-            if j < .5 * len(y) or j + n_x > len(y): continue
+            if j < .55 * len(y) or j + n_x > len(y): continue
             cor = np.dot(y[:n_x], y[j:j + n_x]) / (np.linalg.norm(y[:n_x]) * np.linalg.norm(y[j:j + n_x]) + 1e-9)
             if cor > bestc[0]: bestc = (cor, j)
     j = bestc[1]; u = np.linspace(0, np.pi / 2, n_x); z = y[:j].copy(); z[:n_x] = y[j:j + n_x] * np.cos(u) + y[:n_x] * np.sin(u)
-    z = z / np.percentile(np.abs(z), 99.5) * .8
+    z = z / np.max(np.abs(z)) * .8   # true peak: the old 99.5th-percentile scaling hard-clipped the loudest peaks
     w.write(out / f'{name}.wav', r, (np.clip(z, -1, 1) * 30000).astype('int16'))
     print(f'{name:5} {ref:5.0f} rpm  at {T[i]:6.1f}s  loop {len(z)/r:.2f}s seam {bestc[0]:.2f}')
     return round(ref)
@@ -58,5 +58,5 @@ for k, target in enumerate([5000, 7000, 8500]):
 # upshift: a sharp rpm drop from high revs
 d = np.diff(RPM); i = int(np.argmin(np.where((RPM[:-1] > 8000) & OK[:-1], d, 0))); a = int((T[i] - .03) * r)
 y = x[a:a + int(.3 * r)].copy(); m = int(.02 * r); y[:m] *= np.linspace(0, 1, m); y[-m:] *= np.linspace(1, 0, m)
-w.write(out / 'shift.wav', r, (np.clip(y / np.percentile(np.abs(y), 99.5) * .8, -1, 1) * 30000).astype('int16'))
+w.write(out / 'shift.wav', r, (y / np.max(np.abs(y)) * .8 * 30000).astype('int16'))
 print(json.dumps(bank))

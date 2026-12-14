@@ -22,7 +22,7 @@ for n, rpm in bank.items():
     # 80-160 Hz up ~3 dB, 160-640 Hz down ~3 dB, highs down ~2 dB
     comb = gaussian_filter1d(h.astype(float), 2)
     floor = np.where(f < 1000, .15, .6)
-    tilt = 10 ** ((3 * np.exp(-((np.log2(np.maximum(f, 1) / 115)) ** 2) / .35) - 3 * np.exp(-((np.log2(np.maximum(f, 1) / 320)) ** 2) / .8) + -2 * np.clip((np.log2(np.maximum(f, 1) / 700)) / 2.5, 0, 1)) / 20)
+    tilt = 10 ** ((-1 * np.exp(-((np.log2(np.maximum(f, 1) / 115)) ** 2) / .35) - 1 * np.exp(-((np.log2(np.maximum(f, 1) / 320)) ** 2) / .8) + -2 * np.clip((np.log2(np.maximum(f, 1) / 700)) / 2.5, 0, 1)) / 20)
     mask = (comb * (1 - floor) + floor) * tilt
     y = np.fft.irfft(S * mask, len(x)); y = y / np.max(np.abs(y)) * .7
     w.write(out / f'{n}.wav', r, (y * 32000).astype('int16'))

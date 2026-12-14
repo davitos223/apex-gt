@@ -2,7 +2,7 @@
 // The Porsche bank (from two onboard recordings) also has an off-throttle overrun loop.
 const BANKS={
  gt3:{dir:'gt3/',layers:[['lift',5340],['drive',5820],['dash',6610],['limit',7330]],limiter:7950},
- gt3r:{dir:'gt3r/',layers:[['on0',4018],['on2',5171],['on4',6383],['on5',6947],['on6',7557],['on7',8192],['on8',8799]],off:[['off0',4920],['off1',6982]],limiter:9350},
+ gt3r:{dir:'gt3r/',layers:[['on2',5066],['on3',5762],['on4',6311],['on5',7002],['on6',7635],['on7',8305],['on8',8783]],off:[['off0',5032],['off1',6886],['off2',8666]],limiter:9350},
 }
 export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
  let B=BANKS[bankId]||BANKS.gt3,generation=0

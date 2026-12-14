@@ -262,7 +262,10 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // rotate as far as grip allows, and the wheel follows a slide (natural counter-steer) so it stays
   // catchable on keys and pads. Below ~30 km/h it blends back to plain geometric lock.
   const geo = Math.min(.52, .045 + 205 / (u * u + 150))
-  const blend = clamp((u - 6) / 10, 0, 1), travel = clamp(Math.atan2(v, Math.max(u, 5)), -.35, .35) * (settings.assist ? .9 : .7)
+  const blend = clamp((u - 6) / 10, 0, 1), travel = clamp(Math.atan2(v, Math.max(u, 5)), -.35, .35) * (settings.assist ? .65 : .5)
+    // in slow corners the car's rotation swings the front axle outward (lf * r / u); aim for it so
+    // the fronts reach their peak, fading out by ~140 km/h where it would feed back on straights
+    + clamp((40 - u) / 20, 0, 1) * clamp(2.73 * (1 - CAR.front) * r / Math.max(u, 5), -.2, .2)
   const peak = (p.alphaPeak || .1) * (settings.assist ? 1.05 : 1.3)
   // Input ramp, like keyboard steering in sims: the request moves at a speed-dependent rate, so a
   // tap at 200 km/h is a small correction and full lock needs a held key. Returning to centre is
@@ -272,9 +275,12 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // Stability (steering assist only): if the car is yawing faster than its grip can sustain at this
   // speed, ease off the steering request in that direction until the rear catches up
   let ask = p.steerIn
-  if (settings.assist && u > 12) {
-    const over = Math.abs(r) / (lateralLimit(u) / u) - 1
-    if (over > 0 && Math.sign(ask) === Math.sign(r)) ask *= clamp(1 - over * 4, 0, 1)
+  // judged on the rear tyres' own slip against their peak, so it never cuts steering in a car that
+  // is simply turning (the old yaw-rate test cut it in slow corners and caused understeer)
+  if (settings.assist && u > 8) {
+    const slipR = -Math.atan2(v - 2.73 * CAR.front * r, Math.max(u, 5)), peakR = p.alphaPeakR || .08
+    const over = Math.abs(slipR) / (peakR * .9) - 1
+    if (over > 0 && Math.sign(ask) === Math.sign(r)) ask *= clamp(1 - over * 3, 0, 1)
   }
   const target = clamp(blend * (travel + peak * ask) + (1 - blend) * geo * ask, -.52, .52)
   p.steer = follow(p.steer, target, input.steer === 0 || target * p.steer < 0 ? 13 : 6.5)
@@ -304,7 +310,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const R = .5 * (contact[2] + contact[3]) * loadR * sens(loadR, wr * m * G) * 1.06
   // lateral load transfer (CG .45 m, track 1.62 m), 56% carried by the stiffer front: the loaded
   // outside tyre gains less grip than the inside one loses, so the front saturates first (safe understeer)
-  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .58 * roll / Math.max(1, loadF / 2), dR = 0.42000000000000004 * roll / Math.max(1, loadR / 2)
+  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .54 * roll / Math.max(1, loadF / 2), dR = .46 * roll / Math.max(1, loadR / 2)
   const Fl = F * (1 - .09 * Math.min(1, dF) ** 2), Rl = R * (1 - .09 * Math.min(1, dR) ** 2)
   const af = p.steer - Math.atan2(v + lf * r, Math.max(u, 5)), ar = -Math.atan2(v - lr * r, Math.max(u, 5))
   // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
@@ -312,6 +318,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   let fy = magic(af, Fl, CAR.frontStiff * sf), ry = magic(ar, Rl, CAR.rearStiff * sr)
   // front slip angle at peak force for this load (magic formula peak at B*alpha ~ 1.9), used by the steering
   p.alphaPeak = clamp(1.9 * PAC_C * Fl / (CAR.frontStiff * sf), .05, .16)
+  p.alphaPeakR = clamp(1.9 * PAC_C * Rl / (CAR.rearStiff * sr), .04, .14)
   const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
   const brake = p.brake * 19500
   const front = -brakeAxle(p.axles[0], u, brake * .70, F * .8, fy, dt, settings.abs)
