@@ -262,8 +262,8 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // rotate as far as grip allows, and the wheel follows a slide (natural counter-steer) so it stays
   // catchable on keys and pads. Below ~30 km/h it blends back to plain geometric lock.
   const geo = Math.min(.52, .045 + 205 / (u * u + 150))
-  const blend = clamp((u - 6) / 10, 0, 1), travel = Math.atan2(v + 2.73 * (1 - CAR.front) * r, Math.max(u, 5))
-  const peak = (p.alphaPeak || .1) * (settings.assist ? .95 : 1.25)
+  const blend = clamp((u - 6) / 10, 0, 1), travel = clamp(Math.atan2(v, Math.max(u, 5)), -.35, .35) * (settings.assist ? .9 : .7)
+  const peak = (p.alphaPeak || .1) * (settings.assist ? 1.05 : 1.3)
   const target = clamp(blend * (travel + peak * input.steer) + (1 - blend) * geo * input.steer, -.52, .52)
   p.steer = follow(p.steer, target, input.steer === 0 || target * p.steer < 0 ? 13 : 6.5)
 
@@ -283,7 +283,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const down = aero.down * u * u
   const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
   const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
-  const transfer = clamp(m * p.ax * 0.36 / 2.73, -4200, 4200)
+  const transfer = clamp(m * p.ax * 0.28 / 2.73, -4200, 4200)
   // load sensitivity: friction falls a little as an axle carries more load than at rest
   const wf = CAR.front, wr = 1 - wf, af0 = CAR.aeroFront, lf = 2.73 * wr, lr = 2.73 * wf
   const loadF = (wf * m * G + af0 * down) * crest - transfer, loadR = (wr * m * G + (1 - af0) * down) * crest + transfer
@@ -292,7 +292,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const R = .5 * (contact[2] + contact[3]) * loadR * sens(loadR, wr * m * G) * 1.06
   // lateral load transfer (CG .45 m, track 1.62 m), 56% carried by the stiffer front: the loaded
   // outside tyre gains less grip than the inside one loses, so the front saturates first (safe understeer)
-  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .56 * roll / Math.max(1, loadF / 2), dR = .44 * roll / Math.max(1, loadR / 2)
+  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .58 * roll / Math.max(1, loadF / 2), dR = 0.42000000000000004 * roll / Math.max(1, loadR / 2)
   const Fl = F * (1 - .09 * Math.min(1, dF) ** 2), Rl = R * (1 - .09 * Math.min(1, dR) ** 2)
   const af = p.steer - Math.atan2(v + lf * r, Math.max(u, 5)), ar = -Math.atan2(v - lr * r, Math.max(u, 5))
   // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
@@ -302,8 +302,8 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   p.alphaPeak = clamp(1.9 * PAC_C * Fl / (CAR.frontStiff * sf), .05, .16)
   const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
   const brake = p.brake * 19500
-  const front = -brakeAxle(p.axles[0], u, brake * .68, F * .8, fy, dt, settings.abs)
-  const rearBrake = brakeAxle(p.axles[1], u, brake * .32, R * .8, ry, dt, settings.abs)
+  const front = -brakeAxle(p.axles[0], u, brake * .70, F * .8, fy, dt, settings.abs)
+  const rearBrake = brakeAxle(p.axles[1], u, brake * .30, R * .8, ry, dt, settings.abs)
   const absNow = p.axles.some(axle => axle.active)
   p.absTime = absNow ? p.absTime + dt : 0; p.abs = p.absTime > .08
   p.lockF = Math.max(p.axles[0].lock, p.axles[1].lock)
@@ -334,7 +334,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
   p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
-  p.r = r + (lf * lateral - lr * ry - 1400 * r) / 2050 * dt
+  p.r = r + (lf * lateral - lr * ry - 2800 * r) / 2050 * dt
   if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * lr, 45 * k) }
   p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
   p.spin += p.u * dt / .34

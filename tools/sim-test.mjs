@@ -17,8 +17,8 @@ function lap(settings, pace = 1) {
     // the game steers in front slip angle: ask for the wheel angle the old pursuit law wanted,
     // expressed relative to the front axle's travel and the tyres' peak slip
     const want = ang * 1.1 * Math.min(.52, .034 + 150 / (p.u * p.u + 150)) / lim
-    const blend = Math.max(0, Math.min(1, (p.u - 6) / 10)), travel = Math.atan2(p.v + 1.5 * p.r, Math.max(p.u, 5))
-    const peak = (p.alphaPeak || .1) * .95, geo = Math.min(.52, .045 + 205 / (p.u * p.u + 150))
+    const blend = Math.max(0, Math.min(1, (p.u - 6) / 10)), travel = Math.max(-.35, Math.min(.35, Math.atan2(p.v, Math.max(p.u, 5)))) * .9
+    const peak = (p.alphaPeak || .1) * 1.05, geo = Math.min(.52, .045 + 205 / (p.u * p.u + 150))
     const steer = Math.max(-1, Math.min(1, blend > .99 ? (want - travel) / peak : want / geo))
     // follow the reference braking curve, slightly conservative
     const ahead = Math.round(p.u * .12 / H.step) + 1
