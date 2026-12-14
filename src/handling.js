@@ -13,6 +13,7 @@ const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25]
 // Tyre lateral force: Pacejka magic formula. Rises linearly with slip angle, peaks around 7-9 degrees,
 // then falls away gently, so overdriving the front scrubs speed and the rear lets go progressively.
 const PAC_C = 1.45, PAC_E = .12
+const GRIP_F = 1.09, GRIP_R = 1.11   // the rear used to carry 6% more grip, which locked in understeer
 const magic = (alpha, Fz, stiffness) => {
   const B = stiffness / (PAC_C * Fz), x = B * alpha
   return Fz * Math.sin(PAC_C * Math.atan(x - PAC_E * (x - Math.atan(x))))
@@ -300,8 +301,8 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
   const down = aero.down * u * u
   const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
-  const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
-  const transfer = clamp(m * p.ax * 0.28 / 2.73, -4200, 4200)
+  const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? GRIP_F : GRIP_R))
+  const transfer = clamp(m * p.ax * .28 / 2.73, -4200, 4200)
   // load sensitivity: friction falls a little as an axle carries more load than at rest
   const wf = CAR.front, wr = 1 - wf, af0 = CAR.aeroFront, lf = 2.73 * wr, lr = 2.73 * wf
   const loadF = (wf * m * G + af0 * down) * crest - transfer, loadR = (wr * m * G + (1 - af0) * down) * crest + transfer
@@ -310,7 +311,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const R = .5 * (contact[2] + contact[3]) * loadR * sens(loadR, wr * m * G) * 1.06
   // lateral load transfer (CG .45 m, track 1.62 m), 56% carried by the stiffer front: the loaded
   // outside tyre gains less grip than the inside one loses, so the front saturates first (safe understeer)
-  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .54 * roll / Math.max(1, loadF / 2), dR = .46 * roll / Math.max(1, loadR / 2)
+  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .56 * roll / Math.max(1, loadF / 2), dR = .44 * roll / Math.max(1, loadR / 2)
   const Fl = F * (1 - .09 * Math.min(1, dF) ** 2), Rl = R * (1 - .09 * Math.min(1, dR) ** 2)
   const af = p.steer - Math.atan2(v + lf * r, Math.max(u, 5)), ar = -Math.atan2(v - lr * r, Math.max(u, 5))
   // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
@@ -333,7 +334,11 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const request = drive - rearBrake - (1 - p.load) * Math.min(u * 85, 740)
   let rear
   if (TC) {
-    const cap = Math.sqrt(Math.max(0, R * R - TC * ry * ry)) * (settings.tc === 1 ? 1.06 : 1)
+    // like a real GT3 system it also watches the slide: once the rears pass their peak slip it trims drive
+    // (fully on high, half as hard on low) so a power slide can't build into a spin
+    const slideR = Math.abs(Math.atan2(v - 2.73 * CAR.front * r, Math.max(u, 5))) / (p.alphaPeakR || .08) - 1
+    const trim = clamp(1 - Math.max(0, slideR) * (settings.tc === 2 ? 1.6 : .8), .2, 1)
+    const cap = Math.sqrt(Math.max(0, R * R - TC * ry * ry)) * (settings.tc === 1 ? 1.06 : 1) * trim
     const tcNow = request > cap && drive > 0
     p.tcTime = tcNow ? p.tcTime + dt : 0; p.tc = p.tcTime > .08
     rear = clamp(request, -R * .98, cap); p.spinning = false; p.spinAmount = 0
@@ -353,7 +358,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
   p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
-  p.r = r + (lf * lateral - lr * ry - 2800 * r) / 2050 * dt
+  p.r = r + (lf * lateral - lr * ry - 1800 * r) / 2050 * dt
   if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * lr, 45 * k) }
   p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
   p.spin += p.u * dt / .34
