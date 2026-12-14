@@ -1,11 +1,27 @@
-# APEX GT: Glenmore Park
+# APEX GT · Glenmore Park
 
-Recovered from the published Sites source at commit `537980dd1a9c334a55869efe56412f13c025869e`. This portable repository starts with one new commit; the original Work checkout and its commit history are not included. No remote is configured. The existing Sites deployment was not changed.
+A browser driving game featuring the Lamborghini Temerario GT3 at Glenmore Park. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Switch views on the next lap to see how the same corner looks from a different angle.
 
-## Run locally
+## Driving controls
 
-From this folder, run `python -m http.server 8000 --bind 127.0.0.1 --directory dist` (on Windows, use `py` if needed). Open <http://127.0.0.1:8000/drive.html> in a WebGL-capable browser.
+| Input | Action |
+| --- | --- |
+| W / S | Throttle / brake |
+| A / D | Steer left / right |
+| C | Change view |
+| R | Recover the car |
+| Esc | Pause |
 
-Use W/S for throttle and brake and A/D to steer. C changes view, R recovers the car and Esc pauses.
+## Run the development build
+
+From the repository root, start the game with Python:
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1 --directory dist
+```
+
+On Windows, you can use `py` in place of `python`. Open the [driving session](http://127.0.0.1:8000/drive.html) in a WebGL-capable browser.
+
+## Asset permissions
 
 The bundled car, audio and artwork are included for the owner's private use. Check rights before sharing or publishing them.
