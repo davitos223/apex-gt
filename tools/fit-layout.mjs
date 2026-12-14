@@ -47,3 +47,15 @@ for (let it = 0; it < iters && cs > 0; it++) {
 const L = buildLayout(cur, 10)
 console.log('score', cs.toFixed(1), 'length', L.length.toFixed(0), 'solved', Object.values(L.lengths).map(v => v.toFixed(0)))
 console.log(JSON.stringify(cur.map(s => Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'name').concat([['name', s.name]])))))
+// --write: put the fitted segments back into src/tracks.js
+if (process.argv.includes('--write')) {
+  const fs = await import('fs')
+  const file = new URL('../src/tracks.js', import.meta.url)
+  let src = fs.readFileSync(file, 'utf8')
+  const at = src.indexOf(`id: '${def.id}'`), a = src.indexOf('segments: [', at), b = src.indexOf('\n    ],', a)
+  const q = n => n.includes("'") ? JSON.stringify(n) : `'${n}'`
+  const line = s => '      {' + [`name: ${q(s.name)}`, s.solve ? 'solve: true' : s.arc ? `arc: ${s.arc}, r: ${s.r}` : `len: ${s.len}`, s.z !== undefined ? `z: ${s.z}` : null].filter(Boolean).join(', ') + '},'
+  src = src.slice(0, a) + 'segments: [\n' + cur.map(line).join('\n') + src.slice(b)
+  fs.writeFileSync(file, src)
+  console.log('wrote', def.id)
+}

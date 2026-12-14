@@ -2,10 +2,19 @@
 import fs from 'fs'
 import {TRACKS} from '../src/tracks.js'
 import {buildLayout} from '../src/layout.js'
+import * as Hd from '../src/handling.js'
 
 const id = process.argv[2] || 'ridgeway'
 const def = TRACKS.find(t => t.id === id)
-const L = buildLayout(def.segments)
+let L
+if (def.segments) L = buildLayout(def.segments)
+else {
+  // traced outline: sample the built road instead
+  Hd.setTrack(def)
+  const zs = Hd.road.map(p => p.z)
+  L = {points: Hd.road.map(p => [p.x, p.y]), distance: Hd.road.map(p => p.s), length: Hd.length, lengths: {}, marks: [],
+    elevation: s => zs[Math.floor(((s % Hd.length + Hd.length) % Hd.length) / Hd.step) % Hd.N]}
+}
 const P = L.points
 console.log(def.name, 'length', L.length.toFixed(0), 'm, points', P.length, 'solved', Object.values(L.lengths).map(v => v.toFixed(1)))
 
@@ -27,7 +36,7 @@ const xs = P.map(p => p[0]), ys = P.map(p => p[1])
 const minX = Math.min(...xs) - 120, maxX = Math.max(...xs) + 120, minY = Math.min(...ys) - 120, maxY = Math.max(...ys) + 120
 const W = maxX - minX, H = maxY - minY, X = x => x - minX, Y = y => maxY - y
 const path = 'M' + P.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('L') + 'Z'
-const zmin = -8, zmax = 18
+const zs0 = P.map((_, i) => L.elevation(L.distance[i])), zmin = Math.min(...zs0), zmax = Math.max(...zs0) + 1e-6
 let elev = ''
 for (let i = 0; i < P.length - 1; i += 1) {
   const t = (L.elevation(L.distance[i]) - zmin) / (zmax - zmin)
@@ -35,15 +44,15 @@ for (let i = 0; i < P.length - 1; i += 1) {
 }
 let labels = ''
 def.corners?.forEach(c => {
-  const m = L.marks.find(m => m.name === c.seg); if (!m) return
-  const s = (m.start + m.end) / 2, i = L.distance.findIndex(d => d >= s)
+  const m = L.marks.find(m => m.name === c.seg); if (!m && c.at === undefined) return
+  const s = m ? (m.start + m.end) / 2 : c.at * L.length, i = Math.max(0, L.distance.findIndex(d => d >= s))
   const [x, y] = P[i]
   labels += `<circle cx="${X(x)}" cy="${Y(y)}" r="5" fill="#d8ff52"/><text x="${X(x) + (c.dx || 14)}" y="${Y(y) + (c.dy || 4)}" class="c">${c.n}. ${c.name}</text><text x="${X(x) + (c.dx || 14)}" y="${Y(y) + (c.dy || 4) + 17}" class="i">${c.after}</text>`
 })
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H + 90}" width="100%" style="max-height:100vh">
 <style>.c{font:italic 900 17px Arial;fill:#fff}.i{font:13px Arial;fill:#9fb0b8}.t{font:italic 900 40px Arial;fill:#fff}.s{font:14px monospace;fill:#d8ff52}</style>
 <rect width="100%" height="100%" fill="#0e1619"/>
-<text x="30" y="52" class="t">${def.name.toUpperCase()}</text><text x="32" y="78" class="s">${(L.length / 1000).toFixed(2)} KM · ${def.corners?.length || 0} CORNERS · CLOCKWISE · colour = elevation (blue low, red high)</text>
+<text x="30" y="52" class="t">${def.name.toUpperCase()}</text><text x="32" y="78" class="s">${(L.length / 1000).toFixed(2)} KM · ${def.corners?.length || 0} CORNERS · ${(def.segments ? def.segments.reduce((a, g) => a + (g.arc || 0), 0) > 0 : Hd.corners.reduce((a, c) => a + c.sign, 0) > 0) ? 'CLOCKWISE' : 'ANTICLOCKWISE'} · colour = elevation (blue low, red high)</text>
 <g transform="translate(0,90)"><path d="${path}" fill="none" stroke="#000" stroke-width="16" stroke-linejoin="round"/>${elev}
 <line x1="${X(-12)}" y1="${Y(0)}" x2="${X(12)}" y2="${Y(0)}" stroke="#fff" stroke-width="5"/>
 <path d="M${X(20)},${Y(10)} l0,-40 l-6,10 m6,-10 l6,10" stroke="#fff" stroke-width="2.5" fill="none"/>

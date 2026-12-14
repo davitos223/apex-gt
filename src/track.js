@@ -47,13 +47,14 @@ export function makeTextures(renderer) {
   })
   const grass = noiseTexture(renderer, [96, 128, 60], 46, (x, y) => 9 * Math.sin(x * .05) * Math.sin(y * .043) + (rand() < .02 ? 22 : 0))
   const gravel = noiseTexture(renderer, [176, 158, 124], 90)
+  const sand = noiseTexture(renderer, [205, 178, 128], 34, (x, y) => 7 * Math.sin(x * .09 + y * .02) * Math.sin(y * .05))
   const curb = canvasTexture(renderer, 64, 128, g => { g.fillStyle = '#f1efe8'; g.fillRect(0, 0, 64, 128); g.fillStyle = '#d53527'; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 60, 64, 4); g.fillRect(0, 124, 64, 4) })
   const runoff = canvasTexture(renderer, 64, 256, g => { g.fillStyle = '#3b4f86'; g.fillRect(0, 0, 64, 256); g.fillStyle = '#c43b33'; for (let k = 0; k < 4; k++) g.fillRect(0, k * 64, 64, 22) })
   const fence = canvasTexture(renderer, 128, 128, g => {
     g.strokeStyle = 'rgba(200,205,210,.85)'; g.lineWidth = 2
     for (let k = -128; k < 256; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 128, 128); g.stroke(); g.beginPath(); g.moveTo(k + 128, 0); g.lineTo(k, 128); g.stroke() }
   })
-  return {tarmac, grass, gravel, curb, runoff, fence}
+  return {tarmac, grass, sand, gravel, curb, runoff, fence}
 }
 
 // Racing line offset (m, + right): apex on the inside, entry/exit on the outside.
@@ -64,7 +65,20 @@ function racingLine() {
   return line
 }
 
+// Scenery themes: ground, vegetation and horizon for each kind of venue
+export const THEMES = {
+  park: {ground: 'grass', tint: 0xffffff, far: 0x5d6b4a, trees: 1, conifer: .55, bush: 1, mountains: 1},
+  forest: {ground: 'grass', tint: 0xeef6e4, far: 0x3f5236, trees: 1.5, conifer: .85, bush: 1, mountains: .55},
+  tropical: {ground: 'grass', tint: 0xe4ffd8, far: 0x4c6b3c, trees: 1.3, conifer: .1, bush: 1.3, mountains: .7},
+  dry: {ground: 'grass', tint: 0xf4e3a8, far: 0x8f8456, trees: .35, conifer: 0, bush: .6, mountains: .3, rock: 0xa49272},
+  desert: {ground: 'sand', tint: 0xffffff, far: 0xc6a878, trees: 0, conifer: 0, bush: .35, mountains: .22, rock: 0xc4a57a, scrub: true},
+  volcano: {ground: 'grass', tint: 0xf2fff0, far: 0x52654a, trees: 1.1, conifer: .7, bush: 1, mountains: .8, volcano: true},
+}
+
 export function buildWorld(scene, renderer, tex, cond) {
+  const th = THEMES[track.theme] || THEMES.park
+  const groundTex = th.ground === 'sand' ? tex.sand : tex.grass
+  const groundTint = new T.Color(cond.grassTint).multiply(new T.Color(th.tint))
   const group = new T.Group(); group.name = 'Circuit'; scene.add(group)
   const near = nearRoad()
   seed = 9001 + (track.id === 'ridgeway' ? 77 : 0)
@@ -132,7 +146,7 @@ export function buildWorld(scene, renderer, tex, cond) {
   }
 
   // ---------------------------------------------------------------- verges and run-off
-  const green = mat({map: tex.grass, color: cond.grassTint})
+  const green = mat({map: groundTex, color: groundTint})
   for (const a of [-1, 1]) {
     const sec = [[6.86, .006], [8, .005], [10, .005], [12, .005], [15.4, .005]].map(([w, h]) => [w * a, h]); if (a < 0) sec.reverse()
     strip('Verge', sec, green, 8)
@@ -262,8 +276,8 @@ export function buildWorld(scene, renderer, tex, cond) {
   }
   box(s0.x - Math.sin(s0.h) * .1, s0.y - Math.cos(s0.h) * .1, 5.2, 6.6, .9, .2, dark, yaw0)
 
-  // Glenmore keeps its original pit row and grandstands beside the straight
-  if (track.id === 'glenmore') {
+  // circuits without Blender scenery get a pit row and grandstands beside the start straight
+  if (!track.props) {
     const solids = []
     const bx = (x, y, z, w, h, d, color) => solids.push([x, y, z, w, h, d, color])
     for (let i = 0; i < 13; i++) {
@@ -292,12 +306,12 @@ export function buildWorld(scene, renderer, tex, cond) {
     const ridge = far * (.22 + .12 * Math.cos(x * .011) + .08 * Math.sin(y * .017)) + 30 * smooth(300, 900, far) * (.6 + .4 * Math.sin(x * .004 + y * .003))
     v.setY(i, level(x, y) - .22 + ridge)
     const tone = .82 + .18 * Math.sin(x * .013) * Math.cos(y * .011) + .08 * Math.sin((x + y) * .05) - .1 * smooth(500, 1500, far)
-    const c = new T.Color(cond.grassTint).multiplyScalar(tone)
-    if (far > 400) c.lerp(new T.Color(0x5d6b4a), smooth(400, 1100, far) * .6)
+    const c = groundTint.clone().multiplyScalar(tone)
+    if (far > 400) c.lerp(new T.Color(th.far), smooth(400, 1100, far) * .6)
     colors.push(c.r, c.g, c.b)
   }
   hill.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const turf = tex.grass.clone(); turf.repeat.set(size / 14, size / 14); turf.needsUpdate = true
+  const turf = groundTex.clone(); turf.repeat.set(size / 14, size / 14); turf.needsUpdate = true
   mesh(hill, mat({map: turf, vertexColors: true}), 'Valley')
 
   // two mountain rings for the horizon: forested foothills in front, taller blue ridges behind,
@@ -305,26 +319,43 @@ export function buildWorld(scene, renderer, tex, cond) {
   const ridgeRing = (radius, base, amp, seedA, near) => {
     const ring = new T.CylinderGeometry(radius, radius, 1, 384, 6, true)
     const rp = ring.attributes.position, col = []
-    const tone = new T.Color(cond.mountain), foot = new T.Color(near ? 0x2f4433 : 0x4a5d6a).lerp(tone, near ? .25 : .45), snow = new T.Color(0xf2f5f7)
+    const tone = th.rock ? new T.Color(th.rock).lerp(new T.Color(cond.mountain), .3) : new T.Color(cond.mountain), foot = new T.Color(th.rock ? th.far : near ? 0x2f4433 : 0x4a5d6a).lerp(tone, near ? .25 : .45), snow = new T.Color(0xf2f5f7)
     for (let i = 0; i < rp.count; i++) {
       const x = rp.getX(i), z = rp.getZ(i), a = Math.atan2(z, x), f = rp.getY(i) + .5
       const peak = base + amp * (.5 + .5 * Math.sin(a * 4 + seedA)) * (.55 + .3 * Math.sin(a * 11 + seedA * 2) + .15 * Math.sin(a * 37 + seedA))
       rp.setY(i, -40 + (peak + 40) * f)
       const c = foot.clone().lerp(tone.clone().multiplyScalar(near ? .8 : 1.12), Math.pow(f, 1.4))
-      if (!near && peak > base + amp * .55 && f > .86) c.lerp(snow, .75 * Math.min(1, (f - .86) / .1))
+      if (!near && !th.rock && peak > base + amp * .55 && f > .86) c.lerp(snow, .75 * Math.min(1, (f - .86) / .1))
       col.push(c.r, c.g, c.b)
     }
     ring.setAttribute('color', new T.Float32BufferAttribute(col, 3))
     ring.translate(bounds.cx, 0, -bounds.cy)
     const m = mesh(ring, new T.MeshBasicMaterial({vertexColors: true, side: T.BackSide, fog: true}), near ? 'Foothills' : 'Mountains', false); mats.push(m.material)
   }
-  ridgeRing(size * .62, 150, 260, 1, false)
-  ridgeRing(size * .5, 40, 110, 3.7, true)
+  ridgeRing(size * .62, 150 * th.mountains, 260 * th.mountains, 1, false)
+  ridgeRing(size * .5, 40 * th.mountains, 110 * th.mountains, 3.7, true)
+  if (th.volcano) {
+    // a lone snow-capped volcano on the horizon, beyond the end of the main straight
+    const cone = new T.CylinderGeometry(110, 1300, 480, 96, 12, true), cp = cone.attributes.position, cc = []
+    const rock = new T.Color(0x56677a), snowC = new T.Color(0xf4f7fa), sky = new T.Color(cond.fog)
+    for (let i = 0; i < cp.count; i++) {
+      const y = cp.getY(i), f = (y + 240) / 480, a = Math.atan2(cp.getZ(i), cp.getX(i))
+      // concave flanks like a stratovolcano
+      const k = 1 - Math.pow(1 - f, 1.8); cp.setX(i, cp.getX(i) * (1 - .35 * k) / (1 - .35 * f + 1e-6) * (f < 1 ? 1 : 1)); cp.setZ(i, cp.getZ(i) * (1 - .35 * k) / (1 - .35 * f + 1e-6))
+      const streak = .5 + .5 * Math.sin(a * 23) * Math.sin(a * 7)
+      const c = rock.clone().lerp(snowC, smooth(.62 - streak * .12, .72 - streak * .1, f)).lerp(sky, .42)
+      cc.push(c.r, c.g, c.b)
+    }
+    cone.setAttribute('color', new T.Float32BufferAttribute(cc, 3))
+    const s0 = at(0), dist = size * .58
+    cone.translate(bounds.cx + Math.sin(s0.h) * dist, 225, -(bounds.cy + Math.cos(s0.h) * dist))
+    const m = mesh(cone, new T.MeshBasicMaterial({vertexColors: true, fog: false}), 'Volcano', false); mats.push(m.material)
+  }
 
   // ---------------------------------------------------------------- trees and bushes
   const trees = [], bushes = [], scenery = []
   const range = size * .42
-  for (let k = 0; k < 9000 && trees.length < 4200; k++) {
+  for (let k = 0; k < 9000 * th.trees && trees.length < 4200 * th.trees; k++) {
     // clustered: pick a clump centre then scatter
     const cx = bounds.cx + (rand() - .5) * 2 * range, cy = bounds.cy + (rand() - .5) * 2 * range
     const clump = 3 + (rand() * 9 | 0)
@@ -332,14 +363,14 @@ export function buildWorld(scene, renderer, tex, cond) {
       const x = cx + (rand() - .5) * 60, y = cy + (rand() - .5) * 60, d = near(x, y)
       if (d < 26 || propsNear(x, y)) continue
       const h = 8 + rand() * 13
-      trees.push({x, y, h, type: rand() < .55 ? 0 : 1})
+      trees.push({x, y, h, type: rand() < th.conifer ? 0 : 1})
       if (d < 260) scenery.push({x, y, h})
     }
   }
-  for (let k = 0; k < 2600; k++) {
+  for (let k = 0; k < 2600 * th.bush; k++) {
     const i = rand() * N | 0, a = rand() < .5 ? -1 : 1, w = 17 + rand() * 9, [x, y] = offset(i, a * w)
     if (near(x, y) < 16.5) continue
-    bushes.push({x, y, z: level(x, y) + .2, sx: 1 + rand() * 1.6, sy: .7 + rand() * .8, sz: 1 + rand() * 1.6, yaw: rand() * 6, color: new T.Color().setHSL(.22 + rand() * .08, .35, .14 + rand() * .1).getHex()})
+    bushes.push({x, y, z: level(x, y) + .2, sx: 1 + rand() * 1.6, sy: .7 + rand() * .8, sz: 1 + rand() * 1.6, yaw: rand() * 6, color: th.scrub ? new T.Color().setHSL(.1 + rand() * .05, .3, .3 + rand() * .1).getHex() : new T.Color().setHSL(.22 + rand() * .08, .35, .14 + rand() * .1).getHex()})
   }
   const foliage = mat({roughness: .85, flatShading: true})
   const cone = new T.ConeGeometry(1, 1, 7)

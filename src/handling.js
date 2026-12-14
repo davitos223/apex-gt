@@ -1,6 +1,6 @@
 import {shaftRPM, redline, tractiveForce, brakeAxle, kerbHeight, suspension, slipCurve} from './dynamics.js'
 import {CatmullRomCurve3, Vector3} from 'three'
-import {buildLayout} from './layout.js'
+import {buildLayout, elevationFromKeys} from './layout.js'
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
@@ -48,6 +48,12 @@ export function setTrack(def, rev = false) {
   bounds.cx = (bounds.x0 + bounds.x1) / 2; bounds.cy = (bounds.y0 + bounds.y1) / 2
   bounds.r = Math.hypot(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0) / 2
 
+  // traced outlines carry elevation keys as fractions of the lap: [[0, z], [0.12, z], ...]
+  if (!elevAt && def.elev) {
+    const keys = def.elev.map(([f, z]) => [f * length, z]); if (keys[0][0] > 0) keys.unshift([0, def.elev.at(-1)[1]]); keys.push([length, keys[0][1]])
+    const E = elevationFromKeys(keys, length)
+    elevAt = rev ? s => E(length - s) : E
+  }
   if (elevAt) level = heightField(i => elevAt(road[i].s))
   else level = rolling
   for (let i = 0; i < N; i++) road[i].z = level(road[i].x, road[i].y)
@@ -90,6 +96,18 @@ function heightField(roadZ) {
   road.forEach((p, i) => { const k = Math.floor(p.x / B) + ',' + Math.floor(p.y / B); (hash.get(k) || hash.set(k, []).get(k)).push(i) })
   const samples = road.filter((_, i) => i % 12 === 0).map((p, j) => [p.x, p.y, zs[j * 12]])
   const smooth = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+  // the inverse-distance landscape is smooth, so evaluate it on a coarse grid and interpolate
+  const C = 8, cnx = Math.ceil(nx / C) + 2, cny = Math.ceil(ny / C) + 2, coarseZ = new Float32Array(cnx * cny)
+  for (let j = 0; j < cny; j++) for (let i = 0; i < cnx; i++) {
+    const x = x0 + i * C * cell, y = y0 + j * C * cell
+    let w = 0, z = 0
+    for (const [sx, sy, sz] of samples) { const q = 1 / ((sx - x) ** 2 + (sy - y) ** 2 + 900); w += q; z += q * sz }
+    coarseZ[j * cnx + i] = z / w
+  }
+  const idw = (gx, gy) => {
+    const fx = gx / C, fy = gy / C, ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy, o = iy * cnx + ix
+    return (coarseZ[o] * (1 - u) + coarseZ[o + 1] * u) * (1 - v) + (coarseZ[o + cnx] * (1 - u) + coarseZ[o + cnx + 1] * u) * v
+  }
   for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
     const x = x0 + gx * cell, y = y0 + gy * cell
     let best = 1e9, bz = 0
@@ -100,9 +118,7 @@ function heightField(roadZ) {
     }
     const d = Math.sqrt(best)
     // inverse-distance landscape through the track heights, plus gentle undulation away from the road
-    let w = 0, z = 0
-    for (const [sx, sy, sz] of samples) { const q = 1 / ((sx - x) ** 2 + (sy - y) ** 2 + 900); w += q; z += q * sz }
-    const land = z / w + (1.8 * Math.sin(x / 61) * Math.cos(y / 73) + 1.2 * Math.sin((x - y) / 47)) * smooth(40, 160, d)
+    const land = idw(gx, gy) + (1.8 * Math.sin(x / 61) * Math.cos(y / 73) + 1.2 * Math.sin((x - y) / 47)) * smooth(40, 160, d)
     grid[gy * nx + gx] = d > 1e8 ? land : bz + (land - bz) * smooth(16, 95, d)
   }
   return (x, y) => {

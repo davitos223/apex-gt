@@ -33,7 +33,7 @@ function walk(segs, lengths, spacing) {
 export function buildLayout(segs, spacing = 6) {
   const solve = segs.map((g, i) => g.solve ? i : -1).filter(i => i >= 0)
   const total = segs.reduce((a, g) => a + (g.arc || 0), 0)
-  if (Math.abs(total - 360) > 1e-6) throw Error('Layout turns sum to ' + total + ', expected 360')
+  if (Math.abs(Math.abs(total) - 360) > 1e-6) throw Error('Layout turns sum to ' + total + ', expected 360 (clockwise) or -360 (anticlockwise)')
   // closing error is linear in the two free lengths: solve the 2x2 system
   const base = {}; solve.forEach(i => base[i] = 0)
   const e0 = walk(segs, base, 50).end
@@ -50,7 +50,12 @@ export function buildLayout(segs, spacing = 6) {
   const keys = [[0, segs[segs.length - 1].z ?? 0]]
   for (const m of marks) if (m.z !== undefined) keys.push([m.end, m.z])
   keys[keys.length - 1][0] = length
-  // linear between keys, then Gaussian-smoothed around the loop: continuous grade, no forced flat spots
+  return {points: pts.map(([x, y]) => [x, y]), distance: pts.map(p => p[2]), marks, length, elevation: elevationFromKeys(keys, length), lengths}
+}
+
+// Elevation from [distance, height] keys: linear between keys, then Gaussian-smoothed around the
+// loop, so the grade is continuous with no forced flat spots.
+export function elevationFromKeys(keys, length) {
   const lin = s => {
     let i = 1
     while (i < keys.length - 1 && s > keys[i][0]) i++
@@ -65,5 +70,5 @@ export function buildLayout(segs, spacing = 6) {
     const f = ((((s % length) + length) % length) / length) * n, i = Math.floor(f) % n, t = f - Math.floor(f)
     return smooth[i] * (1 - t) + smooth[(i + 1) % n] * t
   }
-  return {points: pts.map(([x, y]) => [x, y]), distance: pts.map(p => p[2]), marks, length, elevation, lengths}
+  return elevation
 }

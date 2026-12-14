@@ -10,8 +10,15 @@ A browser time-trial game with the Lamborghini Temerario GT3. Pick a braking poi
 | --- | --- | --- |
 | Glenmore Park | 2.36 km | Parkland circuit: downhill Mill Bend, a dip and kink, the long uphill Larches, a hilltop hairpin, a long downhill left, the Chase chicane and Lodge |
 | Ridgeway Ring | 3.63 km | Ardennes-style circuit in Spa's order: La Source in a dip, the Eau Rouge plunge and Raidillon climb, Kemmel to Les Combes at the summit, Malmedy, Rivage, Pouhon, Fagnes, Stavelot at the low point, Blanchimont and the Bus Stop |
+| Koyama Speedway | 4.25 km | After Fuji: a 1.1 km straight, TGR hairpin, 100R, Advan, 300R, Dunlop and the twisty climb to Panasonic, with a volcano on the horizon |
+| Les Pins Endurance | 7.16 km | After Le Mans: Dunlop, the Esses, Tertre Rouge, the Mulsanne and its chicanes, Indianapolis, Arnage, the Porsche Curves and the Ford chicanes |
+| Autodromo del Santerno | 4.89 km | Traced from Imola (anticlockwise) |
+| Autódromo da Lagoa | 4.29 km | Traced from Interlagos (anticlockwise) |
+| Hill Country Circuit | 5.47 km | Traced from COTA (anticlockwise) |
+| Al Rimal International | 5.39 km | Traced from Bahrain, desert scenery |
+| Pearl Coast Circuit | 5.42 km | Traced from Lusail, desert scenery |
 
-Both run forward or reversed, in clear, golden-hour, overcast or damp conditions (damp has less grip and its own leaderboard).
+Every circuit runs in its real direction (reverse is optional), in clear, golden-hour, overcast or damp conditions (damp has less grip and its own leaderboard).
 
 ![Ridgeway Ring layout](docs/ridgeway-sketch.svg)
 
@@ -65,5 +72,8 @@ GitHub Actions builds and deploys `dist/` to GitHub Pages on every push to `main
 The car model is compressed with meshopt and WebP (36 MB → 9 MB). Run `npm run compress-model` against the original GLB to rebuild it.
 
 ## Asset permissions
+
+Traced circuit outlines come from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT).
+
 
 The car model, audio and artwork are used with permission for this game. Model: [BMW'S Lost Proxy on Sketchfab](https://sketchfab.com/3d-models/lamborghini-temerario-gt3-f2ef014ab11f4f33b27042a2abcde5f8), CC BY 4.0.

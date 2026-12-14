@@ -1,6 +1,7 @@
 import {build, CONDITIONS, VIEWS} from './circuit.js'
 import * as H from './handling.js'
 import {TRACKS} from './tracks.js'
+import {buildLayout} from './layout.js'
 import {raceAudio} from './raceaudio.js'
 const {spawn, tick, shift, at, offset, wrap, clamp, advice, flyingStart} = H
 const $ = id => document.getElementById(id)
@@ -183,25 +184,28 @@ function finish(t, bad, splits) {
 }
 
 // ---------------------------------------------------------------- menus and panels
-// small outline of every circuit for the track cards
+// small outline of every circuit for the track cards, straight from the layout data (no track build)
 const outlines = {}
-function outline() {
-  const b = H.bounds, span = Math.max(b.x1 - b.x0, b.y1 - b.y0), k = 92 / span
-  const ox = 50 - (b.x1 - b.x0) * k / 2, oy = 50 + (b.y1 - b.y0) * k / 2
-  let d = ''
-  for (let i = 0; i < H.N; i += 4) { const p = at(i); d += (i ? 'L' : 'M') + (ox + (p.x - b.x0) * k).toFixed(1) + ' ' + (oy - (p.y - b.y0) * k).toFixed(1) }
-  const s0 = at(0)
-  return `<svg viewBox="0 0 100 100" aria-hidden=true><path d="${d}Z"/><circle cx="${(ox + (s0.x - b.x0) * k).toFixed(1)}" cy="${(oy - (s0.y - b.y0) * k).toFixed(1)}" r=4 /></svg>`
+function outline(pts) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+  const k = 88 / Math.max(x1 - x0, y1 - y0), ox = 50 - (x1 - x0) * k / 2, oy = 50 + (y1 - y0) * k / 2
+  const P = ([x, y]) => (ox + (x - x0) * k).toFixed(1) + ' ' + (oy - (y - y0) * k).toFixed(1)
+  const step = Math.max(1, Math.floor(pts.length / 220))
+  const d = pts.filter((_, i) => i % step === 0).map((p, i) => (i ? 'L' : 'M') + P(p)).join('')
+  const [cx, cy] = P(pts[0]).split(' ')
+  return `<svg viewBox="0 0 100 100" aria-hidden=true><path d="${d}Z"/><circle cx="${cx}" cy="${cy}" r=5 /></svg>`
 }
-for (const t of TRACKS) { H.setTrack(t, false); outlines[t.id] = outline() }
+for (const t of TRACKS) outlines[t.id] = outline(t.points || buildLayout(t.segments, 20).points)
 const bestFor = id => store.get(`best.${id}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}`, null)
 
 function renderMenu() {
   const def = H.track
   const [a, ...rest] = def.name.toUpperCase().split(' ')
   $('title').innerHTML = a + '<br><b>' + rest.join(' ') + '</b>'
+  $('title').style.fontSize = Math.max(a.length, rest.join(' ').length) > 10 ? 'clamp(36px,4.6vw,72px)' : ''
   $('facts').textContent = `Temerario GT3 · ${(H.length / 1000).toFixed(2)} km · ${H.corners.length} corners · ${CONDITIONS[S.cond].name}${S.dir === 'r' ? ' · Reverse' : ''}`
-  $('tracks').innerHTML = TRACKS.map(t => { const pb = bestFor(t.id); return `<button data-id=${t.id} class="${t.id === S.track ? 'on' : ''}">${outlines[t.id]}<div><strong>${t.name}</strong><span>${t.blurb}</span><em>${pb ? 'Best ' + time(pb.time) : 'No lap set'}</em></div></button>` }).join('')
+  $('tracks').innerHTML = TRACKS.map(t => { const pb = bestFor(t.id); return `<button data-id=${t.id} class="${t.id === S.track ? 'on' : ''}" title="${t.blurb}">${outlines[t.id]}<div><strong>${t.name}</strong><em>${pb ? 'Best ' + time(pb.time) : 'No lap set'}</em></div></button>` }).join('')
+  $('tip').textContent = def.blurb
   for (const b of $('tracks').children) b.onclick = () => { S.track = b.dataset.id; save(); change() }
   $('direction').value = S.dir; $('conditions').value = S.cond
   $('version').textContent = engine ? '3D · ' + VIEWS.join(' / ') : 'Lightweight view'

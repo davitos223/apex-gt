@@ -12,20 +12,20 @@ select{padding:9px;width:100%}
 button:hover,a:hover{color:var(--lime)}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:end}.row label{flex:1;min-width:140px}
 #veil{position:fixed;inset:0;background:linear-gradient(90deg,#070d10fa,#070e10e6 34%,#08121380 58%,transparent 82%),linear-gradient(0deg,#0d151ad0,transparent 35%);display:flex;align-items:center;padding:5vw;overflow:auto}
-main{max-width:540px}
+main{max-width:600px}
 #go{background:var(--lime);padding:15px 26px;color:#0c1416;font-size:13px;border:0}
 #keys{margin:10px 0 4px;color:#fff;font:13px/2 monospace}
 #keyhelp{margin:14px 0 0}#keyhelp summary{cursor:pointer;color:#b8c4c8;font:700 11px monospace;letter-spacing:1.3px;text-transform:uppercase;list-style:none}#keyhelp summary::before{content:'+ ';color:var(--lime)}#keyhelp[open] summary::before{content:'− '}#keyhelp summary:hover{color:#fff}
 .actions{margin-top:20px}
 #lab{display:inline-block;background:none;border:0;padding:0;color:#8d9ba1;font-size:10px;margin-top:4px}#lab:hover{color:var(--lime)}
 #menu{margin:18px 0 6px}
-.pick{display:flex;gap:8px;margin-bottom:10px}
-.pick button{flex:1;display:flex;gap:12px;align-items:center;text-align:left;padding:12px 14px;text-transform:none;letter-spacing:0;font:13px Arial;background:#0e171ee8;transition:border-color .15s,background .15s}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.pick button{min-width:0;display:flex;gap:9px;align-items:center;text-align:left;padding:8px 10px;text-transform:none;letter-spacing:0;font:13px Arial;background:#0e171ee8;transition:border-color .15s,background .15s}
 .pick button:hover{background:#142029f0}
-.pick svg{width:58px;height:58px;flex:none;opacity:.55}.pick svg path{fill:none;stroke:#fff;stroke-width:5;stroke-linejoin:round}.pick svg circle{fill:var(--lime)}
+.pick svg{width:38px;height:38px;flex:none;opacity:.55}.pick svg path{fill:none;stroke:#fff;stroke-width:6;stroke-linejoin:round}.pick svg circle{fill:var(--lime)}
 .pick button.on svg{opacity:1}.pick button.on svg path{stroke:var(--lime)}
-.pick em{display:block;margin-top:6px;font:700 10px monospace;letter-spacing:1px;text-transform:uppercase;color:#8d9ba1;font-style:normal}.pick button.on em{color:#fff}
-.pick button strong{display:block;font:italic 900 19px Arial;margin-bottom:3px}
+.pick em{display:block;margin-top:3px;font:700 10px monospace;letter-spacing:1px;text-transform:uppercase;color:#8d9ba1;font-style:normal}.pick button.on em{color:#fff}
+.pick button strong{display:block;font:italic 900 14px/1.1 Arial;margin-bottom:2px}
 .pick button span{color:#b8c4c8;font-size:12px}
 .pick button.on{border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime);background:#16220ff0}
 .pick button.on strong{color:var(--lime)}
@@ -67,7 +67,7 @@ tr.me td{color:var(--lime)}
 @media(pointer:coarse){#touch{display:flex}footer{bottom:18%}#keys{display:none}#dash{transform:scale(.75);transform-origin:bottom right}}
 @media(pointer:coarse) and (orientation:portrait){footer{bottom:auto;top:calc(max(3.5%,env(safe-area-inset-top)) + 140px)}#dash{transform:scale(.6);transform-origin:top right}#clock{min-width:0;font-size:15px;padding:8px 12px}#controls button{padding:7px;font-size:9px}}
 @media(orientation:portrait){#veil{background:linear-gradient(0deg,#091113fa 0,#081213d0 55%,#08121355 100%);align-items:end}}
-@media(max-height:560px),(max-width:650px){h1{font-size:40px;margin:8px 0}#keys{font-size:11px;margin:8px 0}p{font-size:12px}#note{display:none}#clock{font-size:14px;padding:7px}button,a{padding:7px;font-size:9px}#alert{top:24%}#dash{transform:scale(.6);transform-origin:bottom right}#touch button{padding:13px}.pick button strong{font-size:15px}.pick button span{display:none}}
+@media(max-height:560px),(max-width:650px){h1{font-size:40px;margin:8px 0}#keys{font-size:11px;margin:8px 0}p{font-size:12px}#note{display:none}#clock{font-size:14px;padding:7px}button,a{padding:7px;font-size:9px}#alert{top:24%}#dash{transform:scale(.6);transform-origin:bottom right}#touch button{padding:13px}.pick button strong{font-size:12px}.pick button span{display:none}}
 
 #paused{position:fixed;inset:0;display:grid;place-items:center;background:#060b0e8c;backdrop-filter:blur(3px);z-index:4}
 #paused .box{width:min(360px,90vw);background:#0b141cf2;border:1px solid #ffffff26;border-left:3px solid var(--lime);border-radius:8px;padding:24px;display:grid;gap:8px}
@@ -76,5 +76,5 @@ tr.me td{color:var(--lime)}
 #paused button{text-align:left}#resume{background:var(--lime);color:#0c1416;border:0;font-size:13px;padding:14px}#quit{color:#ff8a7a}
 #paused .hint{margin:4px 0 0;text-align:center}
 body.is-paused #touch,body.is-paused #alert{display:none!important}
-@media(max-width:650px){.pick svg{width:40px;height:40px}.pick button{gap:8px;padding:10px}.pick em{margin-top:2px}#delta{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(3.5%,env(safe-area-inset-top)) + 92px);font-size:17px;padding:5px 12px;min-width:0}.actions button{flex:1}.actions #go{flex-basis:100%}}
+@media(max-width:650px){.pick{grid-template-columns:repeat(2,1fr)}.pick svg{width:30px;height:30px}.pick button{gap:6px;padding:7px}.pick em{margin-top:2px}#delta{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(3.5%,env(safe-area-inset-top)) + 92px);font-size:17px;padding:5px 12px;min-width:0}.actions button{flex:1}.actions #go{flex-basis:100%}}
 @media(pointer:coarse){#paused .hint{display:none}}
