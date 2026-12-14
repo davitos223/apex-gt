@@ -8,6 +8,14 @@ export const TRACKS = [
     id: 'glenmore',
     name: 'Glenmore Park',
     blurb: 'Parkland circuit · 2.36 km · a hilltop hairpin, a long downhill left and a tight chicane',
+    edges: {  // fictional English parkland: narrow grass verges, gravel at the slow corners, walls close
+      kerb: 1, straight: 'grass 13', slow: 'grass 9 gravel 24', medium: 'grass 10 gravel 20', fast: 'grass 17',
+      turns: {
+        1: {out: 'grass 9 gravel 26'},
+        4: {out: 'gravel 28', in: 'grass 12'},                    // Boathouse hairpin
+        8: {out: 'asphalt 12 grass 16', kerb: 'both', span: 90},   // the Chase chicane
+        9: {out: 'asphalt 13 grass 18'},
+      }},
     spawnBack: 330,
     segments: [
       {name: 'Start straight', len: 380, z: 0},
@@ -45,6 +53,20 @@ export const TRACKS = [
     id: 'ridgeway',
     name: 'Ridgeway Ring',
     blurb: 'Ardennes-style circuit · 3.63 km · La Source, Eau Rouge, Pouhon, Blanchimont and the Bus Stop',
+    edges: {  // after Spa: tarmac run-off with the 2022 gravel restored at Raidillon, Combes, Pouhon and Stavelot
+      kerb: 1.3, straight: 'grass 15', slow: 'asphalt 16 gravel 28', medium: 'asphalt 20', fast: 'asphalt 14 grass 22',
+      turns: {
+        1: {out: 'asphalt 26', in: 'asphalt 12'},                 // La Source
+        2: {out: 'asphalt 16 gravel 34', kerb: 'in', span: 140},  // Eau Rouge / Raidillon
+        3: {out: 'asphalt 14 gravel 32', kerb: 'both', span: 90}, // Les Combes
+        4: {out: 'asphalt 24'},                                   // Malmedy
+        5: {out: 'asphalt 26'},                                   // Rivage
+        6: {out: 'grass 12 gravel 36', span: 90},                 // Pouhon
+        7: {out: 'gravel 26', span: 80},                          // Fagnes
+        8: {out: 'asphalt 12 gravel 30'},                         // Stavelot
+        9: {out: 'asphalt 20 gravel 32'},                         // Blanchimont
+        10: {out: 'asphalt 22', in: 'asphalt 12', kerb: 'both', span: 80}, // Bus Stop
+      }},
     spawnBack: 420,
     props: 'ridgeway-props.glb',
     segments: [
@@ -94,6 +116,19 @@ export const TRACKS = [
     name: 'Koyama Speedway',
     blurb: 'After Fuji · 1.1 km straight into a hairpin, 100R, 300R and a twisty uphill last sector',
     theme: 'volcano',
+    edges: {  // after Fuji: wide open tarmac run-off with gravel beyond at the heavy stops
+      kerb: 1.3, straight: 'grass 18', slow: 'asphalt 20 gravel 34', medium: 'asphalt 24', fast: 'asphalt 16 grass 26',
+      turns: {
+        1: {out: 'asphalt 30 gravel 54', in: 'asphalt 14'},       // TGR Corner, huge run-off
+        2: {out: 'asphalt 24'},                                   // Koka
+        3: {out: 'asphalt 18 gravel 32'},                         // 100R
+        4: {out: 'gravel 30', in: 'grass 13'},                    // Advan hairpin
+        5: {out: 'grass 24'},                                     // 300R
+        6: {out: 'asphalt 26', in: 'asphalt 12', kerb: 'both', span: 80}, // Dunlop chicane
+        7: {out: 'asphalt 20', span: 150},                        // 13-15
+        8: {out: 'asphalt 22'},                                   // Netz
+        9: {out: 'asphalt 24'},                                   // Panasonic
+      }},
     segments: [
       {name: 'Main straight', len: 1100, z: -8},
       {name: 'TGR corner', arc: 155, r: 31, z: -9},
@@ -132,6 +167,19 @@ export const TRACKS = [
     name: 'Les Pins Endurance',
     blurb: 'After Le Mans · Dunlop, Tertre Rouge, the Mulsanne chicanes, Arnage and the Porsche Curves',
     theme: 'forest',
+    edges: {  // after Le Mans: a public road for most of the lap, armco close in, big run-off only where they stop
+      kerb: 1.1, straight: 'grass 12', slow: 'asphalt 24', medium: 'grass 10 gravel 22', fast: 'grass 14',
+      turns: {
+        1: {out: 'asphalt 14 gravel 30', kerb: 'both', span: 90}, // Dunlop chicane
+        2: {out: 'gravel 26', span: 120},                         // Esses
+        3: {out: 'asphalt 12 gravel 28'},                         // Tertre Rouge
+        4: {out: 'asphalt 26', kerb: 'both', span: 90},           // Mulsanne chicanes
+        5: {out: 'asphalt 14 gravel 34'},                         // Mulsanne corner
+        6: {out: 'gravel 34'},                                    // Indianapolis
+        7: {out: 'asphalt 12 gravel 30'},                         // Arnage
+        8: {out: 'asphalt 12 grass 14', span: 220},               // Porsche Curves: walls right there
+        9: {out: 'asphalt 18', kerb: 'both', span: 110},          // Ford chicanes
+      }},
     segments: [
       {name: 'Pit straight', len: 500, z: 0},
       {name: 'Dunlop curve', arc: 43, r: 150, z: 4},
@@ -185,6 +233,17 @@ export const TRACKS = [
     name: 'Autodromo del Santerno',
     blurb: 'Traced from Imola · anticlockwise · Tamburello, Tosa, the climb to Piratella, Acque Minerali, Variante Alta, Rivazza',
     theme: 'park',
+    edges: {  // after Imola: old-school, gravel and grass, sausage kerbs in the chicanes
+      kerb: 1, straight: 'grass 13', slow: 'grass 9 gravel 26', medium: 'grass 9 gravel 24', fast: 'grass 16',
+      turns: {
+        1: {out: 'gravel 32', kerb: 'both', sausage: 'in', span: 90},   // Tamburello
+        2: {out: 'gravel 28', kerb: 'both', sausage: 'in', span: 80},   // Villeneuve
+        3: {out: 'asphalt 12 gravel 30'},                               // Tosa
+        4: {out: 'gravel 26'},                                          // Piratella
+        5: {out: 'gravel 30', span: 100},                               // Acque Minerali
+        6: {out: 'gravel 24', kerb: 'both', sausage: 'both', span: 80}, // Variante Alta
+        7: {out: 'asphalt 12 gravel 34', span: 120},                    // Rivazza
+      }},
     points: O.imola,
     elev: [[0, 0], [.14, 0], [.28, 1], [.354, 2], [.42, 12], [.471, 18], [.53, 6], [.557, 0], [.59, 2], [.66, 14], [.687, 18], [.77, 10], [.842, 3], [.867, 0], [.95, 0]],
     corners: [
@@ -202,6 +261,19 @@ export const TRACKS = [
     name: 'Autódromo da Lagoa',
     blurb: 'Traced from Interlagos · anticlockwise · the Senna S, Descida do Lago, Ferradura, Mergulho and the climb to the line',
     theme: 'tropical',
+    edges: {  // after Interlagos: asphalt run-off nearly everywhere, wide flat kerbs
+      kerb: 1.5, straight: 'grass 14', slow: 'asphalt 24', medium: 'asphalt 22', fast: 'asphalt 16 grass 22',
+      turns: {
+        1: {out: 'asphalt 30', in: 'asphalt 14', kerb: 'both', span: 130}, // Senna S
+        2: {out: 'asphalt 18 grass 22'},                          // Curva do Sol
+        3: {out: 'asphalt 18 gravel 34'},                         // Descida do Lago
+        4: {out: 'asphalt 26', span: 100},                        // Ferradura
+        5: {out: 'asphalt 18 grass 22'},                          // Laranjinha
+        6: {out: 'asphalt 22'},                                   // Pinheirinho
+        7: {out: 'asphalt 24', in: 'asphalt 12'},                 // Bico de Pato
+        8: {out: 'asphalt 20'},                                   // Mergulho
+        9: {out: 'asphalt 24'},                                   // Junção
+      }},
     points: O.interlagos,
     elev: [[0, 2], [.05, 4], [.075, 1], [.1, -5], [.13, -9], [.32, -20], [.36, -19], [.46, -13], [.535, -9], [.56, -9], [.633, -12], [.672, -18], [.747, -22], [.8, -14], [.88, -4], [.95, 1]],
     corners: [
@@ -221,6 +293,17 @@ export const TRACKS = [
     name: 'Hill Country Circuit',
     blurb: 'Traced from COTA · anticlockwise · the steep climb to Turn 1, fast esses, a 1 km back straight and a triple-apex right',
     theme: 'dry',
+    edges: {  // after COTA: painted tarmac run-off everywhere, very wide kerbs
+      kerb: 1.8, straight: 'grass 16', slow: 'tarmac 30', medium: 'tarmac 26', fast: 'tarmac 22',
+      turns: {
+        1: {out: 'tarmac 40', in: 'tarmac 18'},                   // Turn 1
+        2: {out: 'tarmac 22', kerb: 'both', span: 220},           // Esses
+        4: {out: 'tarmac 30', in: 'tarmac 14'},                   // Turn 11
+        5: {out: 'tarmac 34'},                                    // Turn 12
+        6: {out: 'tarmac 22', kerb: 'both', span: 150},           // Stadium
+        7: {out: 'tarmac 22 gravel 32', span: 200},               // 16-18
+        8: {out: 'tarmac 24'},                                    // Turn 20
+      }},
     points: O.cota,
     elev: [[0, -2], [.03, 8], [.063, 28], [.09, 26], [.116, 18], [.19, 10], [.25, 6], [.3, 4], [.41, 0], [.63, -2], [.72, -2], [.82, 0], [.91, -2]],
     corners: [
@@ -239,6 +322,18 @@ export const TRACKS = [
     name: 'Al Rimal International',
     blurb: 'Traced from Bahrain · a long straight into the Turn 1 hairpin, fast esses, downhill Turn 10 and the flat-out Turn 12',
     theme: 'desert',
+    edges: {  // after Bahrain: vast asphalt run-off, gravel only at the back of a few
+      kerb: 1.5, straight: 'asphalt 16', slow: 'asphalt 32', medium: 'asphalt 26', fast: 'asphalt 22',
+      turns: {
+        1: {out: 'asphalt 40', in: 'asphalt 16'},                 // Turn 1
+        2: {out: 'asphalt 28 gravel 42'},                         // Turn 4
+        3: {out: 'asphalt 20', kerb: 'both', span: 180},          // 5-7 esses
+        4: {out: 'asphalt 30', in: 'asphalt 14'},                 // Turn 8
+        5: {out: 'asphalt 24 gravel 38'},                         // Turn 10
+        6: {out: 'asphalt 22 gravel 30'},                         // Turn 12
+        7: {out: 'asphalt 28'},                                   // Turn 13
+        8: {out: 'asphalt 30'},                                   // Turn 14
+      }},
     points: O.bahrain,
     elev: [[0, 0], [.105, -2], [.25, 4], [.32, 8], [.39, 10], [.476, 3], [.6, -1], [.679, -3], [.733, -2], [.88, 0]],
     corners: [
@@ -257,6 +352,13 @@ export const TRACKS = [
     name: 'Pearl Coast Circuit',
     blurb: 'Traced from Lusail · a 1 km straight and flowing medium- and high-speed sweepers',
     theme: 'desert',
+    edges: {  // after Lusail: built for bikes, so a strip of asphalt then deep gravel at almost every corner
+      kerb: 1.8, straight: 'grass 18', slow: 'asphalt 12 gravel 36', medium: 'asphalt 11 gravel 34', fast: 'asphalt 10 gravel 30',
+      turns: {
+        1: {out: 'asphalt 14 gravel 42', in: 'grass 14'},         // Turn 1
+        7: {out: 'asphalt 10 gravel 32', span: 220},              // 12-14 sweeper
+        9: {out: 'asphalt 14 gravel 36'},                         // Turn 16
+      }},
     points: O.lusail,
     elev: [[0, 0], [.1, 1], [.3, 3], [.45, 5], [.6, 3], [.75, 1], [.87, 0]],
     corners: [

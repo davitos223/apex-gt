@@ -7,8 +7,8 @@ export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 const G = 9.81, m = 1340
 // Run-off: grip, plus rolling drag that grows with speed (deep gravel bites hard at 150 km/h but
 // lets a car crawl back out on the throttle, as in real traps and in sims)
-const GRIP = [.66, .5, 1.12]
-const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25]
+const GRIP = [.66, .5, 1.12, 0, 0, 1.1]
+const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25, 0, 0, () => .25]
 
 // Tyre lateral force: Pacejka magic formula. Rises linearly with slip angle, peaks around 7-9 degrees,
 // then falls away gently, so overdriving the front scrubs speed and the rear lets go progressively.
@@ -66,6 +66,7 @@ export function setTrack(def, rev = false) {
     const E = elevationFromKeys(keys, length)
     elevAt = rev ? s => E(length - s) : E
   }
+  findCorners(); assignSurfaces()
   if (elevAt) level = heightField(i => elevAt(road[i].s))
   else level = rolling
   for (let i = 0; i < N; i++) road[i].z = level(road[i].x, road[i].y)
@@ -76,24 +77,98 @@ export function setTrack(def, rev = false) {
     road[i].kv = clamp(kv / 11, -.012, .012)
   }
   sectors = [0, Math.round(N / 3), Math.round(2 * N / 3)]
-  findCorners()
   buildProfile()
-  assignSurfaces()
 }
 
-// Run-off and kerbs: kerbs only through corners; outside of slow corners is gravel,
-// faster corners get striped tarmac run-off, everything else is grass.
-export const GRASS = 0, GRAVEL = 1, TARMAC = 2
+// Track edges. Each road point carries, per side (0 left, 1 right): a kerb flag (+ sausage), the run-off
+// surface out to `band`, a second surface out to the wall, and the wall distance from the centreline.
+// Circuits describe them in `edges` (tracks.js): defaults for straights and slow/medium/fast corners,
+// plus named turns. Outside run-off extends past the corner exit, where cars actually go off.
+export const GRASS = 0, GRAVEL = 1, TARMAC = 2, ASPHALT = 5
+const SURF = {grass: GRASS, gravel: GRAVEL, tarmac: TARMAC, asphalt: ASPHALT}
+export const ROAD_EDGE = 6.94
+export let kerbW = 1, wallAt = (i, side) => at(i).wall[side]
+const STYLE = {straight: 'grass 15', slow: 'grass 9 gravel 15', medium: 'tarmac 15', fast: 'grass 15'}
+function parseEdge(spec) {
+  const t = String(spec).trim().split(/\s+/), bands = []
+  for (let k = 0; k < t.length; k += 2) bands.push([SURF[t[k]] ?? GRASS, +t[k + 1]])
+  const [a, b = a] = bands
+  return {run: a[0], band: Math.min(a[1], b[1]), run2: b[0], wall: Math.max(10, b[1])}
+}
+function namedTurnPositions() {
+  const out = []
+  for (const t of track.corners || []) {
+    let f = t.at
+    if (f === undefined && t.seg && track._layout) {
+      const L = track._layout, m = L.marks.findIndex(k => k.name === t.seg); if (m < 0) continue
+      const a = L.marks[m].start, b = L.marks[m + 1]?.start ?? L.length; f = (a + b) / 2 / L.length
+    }
+    if (f === undefined) continue
+    out.push({n: t.n, i: Math.round((reversed ? 1 - f : f) * N) % N})
+  }
+  return out
+}
 function assignSurfaces() {
-  for (const p of road) { p.kerb = false; p.run = [GRASS, GRASS] }
+  const E = track.edges || {}, st = {...STYLE, ...E}
+  kerbW = E.kerb || 1
+  const base = parseEdge(st.straight)
+  const tgt = road.map(() => [{...base}, {...base}])
+  for (const p of road) { p.kerb = [0, 0]; p.sausage = [0, 0] }
+  const named = namedTurnPositions(), dist = (a, b) => Math.min((a - b + N) % N, (b - a + N) % N)
+  const put = (i, side, e) => { const c = tgt[(i % N + N) % N][side]; if (e.wall >= c.wall || c.wall === base.wall) Object.assign(c, e) }
   for (const c of corners) {
-    const len = (c.end - c.start + N) % N
-    for (let j = -12; j <= len + 12; j++) at(c.start + j).kerb = true
-    const outside = c.sign > 0 ? 0 : 1, type = c.radius < 110 ? GRAVEL : c.radius < 450 ? TARMAC : GRASS
-    if (type === GRASS) continue
-    for (let j = -8; j <= len + 28; j++) at(c.start + j).run[outside] = type
+    const len = (c.end - c.start + N) % N, outside = c.sign > 0 ? 0 : 1, inside = 1 - outside
+    const turn = named.filter(t => (t.i - c.start + N) % N <= len || dist(t.i, c.apex) * step < (E.turns?.[t.n]?.span ?? 60)).map(t => E.turns?.[t.n]).find(Boolean) || {}
+    const cls = c.radius < 70 ? 'slow' : c.radius < 200 ? 'medium' : 'fast'
+    const out = parseEdge(turn.out || st[cls]), inn = parseEdge(turn.in || st.straight)
+    const tail = Math.round((c.radius < 70 ? 34 : 50) / step)
+    for (let j = -Math.round(16 / step); j <= len + tail; j++) put(c.start + j, outside, out)
+    for (let j = -3; j <= len + 3; j++) put(c.start + j, inside, inn)
+    // kerbs: inside along the apex, outside on entry and exit (chicanes end up with both)
+    const k = turn.kerb || 'normal'
+    if (k !== 'none') {
+      for (let j = -3; j <= len + 3; j++) at(c.start + j).kerb[inside] = 1
+      if (k !== 'in') {
+        for (let j = -6; j <= Math.round(len * .3); j++) at(c.start + j).kerb[outside] = 1
+        for (let j = Math.round(len * .6); j <= len + 10; j++) at(c.start + j).kerb[outside] = 1
+      }
+      if (k === 'both') for (let j = -6; j <= len + 10; j++) at(c.start + j).kerb[outside] = 1
+    }
+    if (turn.sausage) for (let j = 0; j <= len; j++) for (const sd of turn.sausage === 'both' ? [0, 1] : [turn.sausage === 'out' ? outside : inside]) at(c.start + j).sausage[sd] = 1
+  }
+  // keep other parts of the circuit apart: each side may use at most half the gap to the next road
+  const B = 30, hash = new Map()
+  road.forEach((p, i) => { const key = Math.floor(p.x / B) + ',' + Math.floor(p.y / B); (hash.get(key) || hash.set(key, []).get(key)).push(i) })
+  const cap = road.map(() => [80, 80])
+  road.forEach((p, i) => {
+    const cx = Math.floor(p.x / B), cy = Math.floor(p.y / B)
+    for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const j of hash.get((cx + a) + ',' + (cy + b)) || []) {
+      if (dist(i, j) * step < 150) continue
+      const dx = road[j].x - p.x, dy = road[j].y - p.y, lat = dx * p.dy - dy * p.dx, along = dx * p.dx + dy * p.dy
+      if (Math.abs(along) > Math.abs(lat) * 1.2) continue
+      const side = lat < 0 ? 0 : 1, half = Math.hypot(dx, dy) / 2 - .5
+      if (half < cap[i][side]) cap[i][side] = half
+    }
+  })
+  // buildings and grandstands line the start straight at 15 m
+  for (let i = 0; i < N; i++) { const s = road[i].s; if (s < 200 || s > length - 140) for (const sd of [0, 1]) cap[i][sd] = Math.min(cap[i][sd], 15) }
+  // taper widths along the lap (~30 m window), then apply
+  const W = Math.round(15 / step)
+  for (const side of [0, 1]) {
+    const wall = tgt.map(t => t[side].wall), band = tgt.map(t => t[side].band)
+    // dilate then average: the full width covers the whole zone and tapers off beyond it
+    const dil = (a, r) => a.map((_, i) => { let m = 0; for (let j = -r; j <= r; j++) m = Math.max(m, a[(i + j + N) % N]); return m })
+    const avg = (a, r) => a.map((_, i) => { let t = 0; for (let j = -r; j <= r; j++) t += a[(i + j + N) % N]; return t / (2 * r + 1) })
+    const wallS = avg(dil(wall, W), W), bandS = avg(dil(band, W), W)
+    for (let i = 0; i < N; i++) {
+      const p = road[i], t = tgt[i][side], w = Math.max(9.5, Math.min(cap[i][side], wallS[i]))
+      p.run = p.run || [0, 0]; p.run2 = p.run2 || [0, 0]; p.band = p.band || [0, 0]; p.wall = p.wall || [0, 0]
+      p.run[side] = t.run; p.run2[side] = t.run2; p.wall[side] = w; p.band[side] = Math.min(w, Math.max(ROAD_EDGE + kerbW + .5, t.run === t.run2 ? w : bandS[i]))
+    }
   }
 }
+// surface under a point `d` metres from the centreline on `side`
+export function runAt(sec, side, d) { return d < sec.band[side] ? sec.run[side] : sec.run2[side] }
 
 // Height grid: the road is flat across its width and the terrain eases into
 // an interpolated landscape further out.
@@ -122,7 +197,7 @@ function heightField(roadZ) {
   }
   for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
     const x = x0 + gx * cell, y = y0 + gy * cell
-    let best = 1e9, bz = 0, bi = -1
+    let best = 1e9, bz = 0, bi = -1, flat = 15
     const cx = Math.floor(x / B), cy = Math.floor(y / B)
     for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) {
       const list = hash.get((cx + a) + ',' + (cy + b)); if (!list) continue
@@ -132,6 +207,7 @@ function heightField(roadZ) {
       // project onto the neighbouring segments and interpolate, instead of snapping to the nearest
       // 2 m sample: snapping left steps in the surface that the car (and chase camera) felt as bumps
       bz = zs[bi]
+      const R = road[bi]; flat = R.wall[(x - R.x) * R.dy - (y - R.y) * R.dx < 0 ? 0 : 1]
       for (const j of [bi, (bi - 1 + N) % N]) {
         const A = road[j], Bp = road[(j + 1) % N], ex = Bp.x - A.x, ey = Bp.y - A.y, L = ex * ex + ey * ey
         const t = ((x - A.x) * ex + (y - A.y) * ey) / L
@@ -141,7 +217,7 @@ function heightField(roadZ) {
     const d = Math.sqrt(best)
     // inverse-distance landscape through the track heights, plus gentle undulation away from the road
     const land = idw(gx, gy) + (1.8 * Math.sin(x / 61) * Math.cos(y / 73) + 1.2 * Math.sin((x - y) / 47)) * smooth(40, 160, d)
-    grid[gy * nx + gx] = d > 1e8 ? land : bz + (land - bz) * smooth(16, 95, d)
+    grid[gy * nx + gx] = d > 1e8 ? land : bz + (land - bz) * smooth(flat + 1, flat + 80, d)
   }
   return (x, y) => {
     const fx = clamp((x - x0) / cell, 0, nx - 1.001), fy = clamp((y - y0) / cell, 0, ny - 1.001)
@@ -243,7 +319,7 @@ export function shift(p, d) {
 
 // settings: {abs: 0..2, tc: 0..2, assist: bool, grip: 1 dry / .88 damp}
 export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: true, grip: 1}) {
-  const {u, v, r} = p, off = Math.abs(p.side) > 7.55, surface = at(p.i).run[p.side < 0 ? 0 : 1]
+  const {u, v, r} = p, off = Math.abs(p.side) > 7.55, surface = runAt(at(p.i), p.side < 0 ? 0 : 1, Math.abs(p.side))
   const follow = (a, b, k) => a + (b - a) * (1 - Math.exp(-dt * k))
   p.impact = Math.max(0, p.impact - dt); p.cut = Math.max(0, p.cut - dt); p.blip = Math.max(0, p.blip - dt)
 
@@ -390,16 +466,17 @@ function track3(p, dt, finish) {
     const cx = p.x + dx, cy = p.y + dy
     const section = at(p.i + Math.round(((cx - a.x) * a.dx + (cy - a.y) * a.dy) / step))
     const sd = (cx - section.x) * section.dy - (cy - section.y) * section.dx, distance = Math.abs(sd)
-    const run = section.run[sd < 0 ? 0 : 1]
-    p.corners[k].grip = distance > 7.93 ? GRIP[run] : distance >= 6.94 ? (section.kerb ? 1.13 : run === TARMAC ? 1.2 : .8) : 1.39
-    p.corners[k].surface = distance > 7.93 ? run : distance >= 6.94 && section.kerb ? 3 : 4
-    suspension(p.corners[k], section.kerb ? kerbHeight(distance) : 0, dt)
+    const sideK = sd < 0 ? 0 : 1, run = runAt(section, sideK, distance), kerb = section.kerb[sideK], kOut = ROAD_EDGE + kerbW
+    const sausage = section.sausage[sideK] && distance > kOut + .1 && distance < kOut + .75
+    p.corners[k].grip = sausage ? .85 : distance > kOut ? GRIP[run] : distance >= ROAD_EDGE ? (kerb ? 1.13 : run === GRASS || run === GRAVEL ? .8 : 1.2) : 1.39
+    p.corners[k].surface = distance > kOut ? run : distance >= ROAD_EDGE && kerb ? 3 : 4
+    suspension(p.corners[k], sausage ? .11 * Math.sin(Math.PI * (distance - kOut - .1) / .65) : kerb ? kerbHeight(distance, kerbW) : 0, dt)
   }
   if (p.lap) p.clock += dt
   if (Math.abs(p.side) > 8.2) p.invalid = true
   // Barrier contact: the car's footprint reaches ~1.4 m beyond its centre at an angle.
-  const reach = 13.75 + .6 * Math.abs(Math.sin(wrap(p.h - a.h)))
-  if (Math.abs(p.side) > 13.75 - (reach - 13.75)) collide(p, a, reach)
+  const wallC = a.wall[p.side < 0 ? 0 : 1] - 1.25, reach = .6 * Math.abs(Math.sin(wrap(p.h - a.h)))
+  if (Math.abs(p.side) > wallC - reach) collide(p, a, wallC - reach)
   // sector gates (thirds); the lap only counts if every gate was passed in order
   if (p.lap && p.i > prev && p.i - prev < 5 && p.gate < 2 && p.i >= sectors[p.gate + 1]) { p.gate++; p.splits[p.gate - 1] = p.clock }
   if (prev > N - 5 && p.i < 5 && Math.abs(wrap(p.h - a.h)) < 1.5 && p.u > 0) {
@@ -410,13 +487,13 @@ function track3(p, dt, finish) {
 
 // Bounce off the wall: reflect the velocity into the wall with some restitution,
 // scrub speed along it, and kick the car into a spin away from the barrier.
-function collide(p, a, reach) {
+function collide(p, a, limit) {
   const s = Math.sign(p.side)
   const nx = -a.dy * s, ny = a.dx * s                       // unit normal from the wall back to the track
   const fx = Math.sin(p.h), fy = Math.cos(p.h), rx = Math.cos(p.h), ry = -Math.sin(p.h)
   let vx = p.u * fx + p.v * rx + p.kx, vy = p.u * fy + p.v * ry + p.ky
   const vn = vx * nx + vy * ny                              // < 0 when moving into the wall
-  const push = Math.abs(p.side) - (13.75 - (reach - 13.75)) + .02
+  const push = Math.abs(p.side) - limit + .02
   p.x += nx * push; p.y += ny * push
   if (vn >= -.2) return
   const hit = -vn

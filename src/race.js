@@ -71,7 +71,7 @@ function roadView() {
   g.fillStyle = '#78874d'; g.fillRect(0, horizon, W, Hh)
   let prev = null
   for (let j = 180; j >= -10; j--) {
-    const i = (car.i + j + H.N) % H.N, b = at(i), kerb = b.kerb
+    const i = (car.i + j + H.N) % H.N, b = at(i)
     const pt = (w, z = 0) => project(b.x + b.dy * w, b.y - b.dx * w, z)
     const line = [-15, -9, -7.55, -6.9, -6.72, -3.9, -2.5, 2.5, 3.9, 6.72, 6.9, 7.55, 9, 15].map(w => pt(w))
     if (prev) {
@@ -81,7 +81,7 @@ function roadView() {
       draw(2, 11, i % 4 ? '#494d4e' : '#4a4e4f')
       draw(5, 6, '#45494a'); draw(7, 8, '#45494a')
       for (const side of [0, 1]) {
-        let l = side ? 10 : 2; if (kerb) draw(l, l + 1, i % 4 < 2 ? '#e35239' : '#e7e5d7'); l = side ? 9 : 3; draw(l, l + 1, '#fdfcec')
+        let l = side ? 10 : 2; if (b.kerb[side]) draw(l, l + 1, i % 4 < 2 ? '#e35239' : '#e7e5d7'); l = side ? 9 : 3; draw(l, l + 1, '#fdfcec')
       }
       if (i === 0) for (let k = 0; k < 20; k++) { const x = -6.7 + k * .67; poly([pt(x), pt(x + .67), project(...offset(1, x + .67)), project(...offset(1, x))], k % 2 ? '#191c1f' : 'white') }
     }

@@ -1,7 +1,7 @@
 // Procedural circuit world: terrain, road, kerbs, run-off, barriers and trackside detail.
 // Everything is built from the active track in handling.js, so any layout works.
 import * as T from 'three'
-import {N, at, offset, level, step, wrap, road, corners, bounds, profile, track, reversed, GRAVEL, TARMAC} from './handling.js'
+import {N, at, offset, level, step, wrap, road, corners, bounds, profile, track, reversed, GRAVEL, TARMAC, ASPHALT, GRASS, ROAD_EDGE, kerbW} from './handling.js'
 
 let seed = 437
 const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296)
@@ -95,8 +95,8 @@ export function buildWorld(scene, renderer, tex, cond) {
     let rows = 0
     for (let i = start; i <= end; i += every) {
       for (let j = 0; j < n; j++) {
-        const [w, h] = section[j], [x, y] = offset(i, w), k = pos.length / 3
-        pos.push(x, level(x, y) + h, -y); uv.push(j / (n - 1), i * step / repeat)
+        const [w0, h] = section[j], w = typeof w0 === 'function' ? w0(((i % N) + N) % N) : w0, [x, y] = offset(i, w), k = pos.length / 3
+        pos.push(x, level(x, y) + h, -y); uv.push(section.u ? Math.abs(w) / section.u : j / (n - 1), i * step / repeat)
         if (col) { const c = colorFn(((i % N) + N) % N, j, w); col.push(c, c, c) }
         if (rows && j) idx.push(k - n - 1, k - n, k, k - n - 1, k, k - 1)
       }
@@ -137,43 +137,40 @@ export function buildWorld(scene, renderer, tex, cond) {
   const chk = canvasTexture(renderer, 256, 32, g => { for (let k = 0; k < 32; k++) for (let r = 0; r < 4; r++) { g.fillStyle = (k + r) % 2 ? '#111' : '#f4f4f0'; g.fillRect(k * 8, r * 8, 8, 8) } })
   strip('Chequered line', [[-6.9, .041], [6.9, .041]], mat({map: chk, roughness: .7}), 2, N - 1, N)
 
-  // ---------------------------------------------------------------- kerbs (corners only)
-  const kerbMat = mat({map: tex.curb, roughness: .6})
-  for (const [lo, hi] of ranges(i => road[i].kerb)) for (const a of [-1, 1]) {
-    const sec = [[6.94, .022], [7.24, .072], [7.85, .098], [7.93, .01]].map(([w, h]) => [w * a, h])
-    if (a < 0) sec.reverse()
-    strip('Kerb', sec, kerbMat, step * 2, lo, hi)
-  }
-
-  // ---------------------------------------------------------------- verges and run-off
+  // ---------------------------------------------------------------- kerbs, run-off, walls (per side, see handling.js)
+  const kOut = ROAD_EDGE + kerbW
+  const side = (pts, a) => { const sec = pts.map(([w, h]) => [typeof w === 'function' ? i => a * w(i) : w * a, h]); if (a < 0) sec.reverse(); return sec }
+  const wide = (sec, u) => (sec.u = u, sec)
+  const kerbMat = mat({map: tex.curb, roughness: .6}), sausageMat = mat({color: 0xf2c51c, roughness: .55})
   const green = mat({map: groundTex, color: groundTint})
-  for (const a of [-1, 1]) {
-    const sec = [[6.86, .006], [8, .005], [10, .005], [12, .005], [15.4, .005]].map(([w, h]) => [w * a, h]); if (a < 0) sec.reverse()
-    strip('Verge', sec, green, 8)
-  }
   const gravel = mat({map: tex.gravel, roughness: 1}), runoff = mat({map: tex.runoff, roughness: .75})
-  for (const [side, a] of [[0, -1], [1, 1]]) {
-    for (const [lo, hi] of ranges(i => road[i].run[side] === GRAVEL)) {
-      const sec = [[7.95, .03], [10, .035], [12.5, .035], [14.96, .03]].map(([w, h]) => [w * a, h]); if (a < 0) sec.reverse()
-      strip('Gravel trap', sec, gravel, 7, lo, hi)
-    }
-    for (const [lo, hi] of ranges(i => road[i].run[side] === TARMAC)) {
-      const sec = [[7.95, .025], [10.5, .025], [12, .028], [14.96, .028]].map(([w, h]) => [w * a, h]); if (a < 0) sec.reverse()
-      strip('Tarmac run-off', sec, runoff, 6, lo, hi)
-    }
-  }
-
-  // ---------------------------------------------------------------- walls, armco, catch fence
+  const asphalt = mat({map: tex.tarmac, roughness: .9, color: 0xd2d2cf})
+  const look = {[GRAVEL]: [gravel, .035, 7, 7], [TARMAC]: [runoff, .026, 6, 0], [ASPHALT]: [asphalt, .024, 14, 14]}
   const stone = mat({color: 0xc9c5b8, roughness: .95}), steel = mat({color: 0xaab3b7, roughness: .35, metalness: .75})
-  for (const a of [-1, 1]) {
-    const s = (name, pts, m, rep) => { const sec = pts.map(([w, h]) => [w * a, h]); if (a < 0) sec.reverse(); strip(name, sec, m, rep) }
-    s('Safety wall', [[15, -.09], [15, .86], [15.35, .86], [15.35, -.12]], stone)
-    for (const h of [.18, .5]) s('Armco', [[14.99, h - .12], [14.88, h], [14.99, h + .12]], steel)
+  for (const [sd, a] of [[0, -1], [1, 1]]) {
+    const wall = i => road[i].wall[sd], band = i => road[i].band[sd], inner = i => road[i].kerb[sd] ? kOut + .01 : ROAD_EDGE + .02
+    for (const [lo, hi] of ranges(i => road[i].kerb[sd])) strip('Kerb', side([[6.94, .022], [7.24, .072], [kOut - .08, .098], [kOut, .01]], a), kerbMat, step * 2, lo, hi)
+    for (const [lo, hi] of ranges(i => road[i].sausage[sd])) strip('Sausage kerb', side([[kOut + .1, .01], [kOut + .22, .11], [kOut + .63, .11], [kOut + .75, .01]], a), sausageMat, 3, lo, hi)
+    const span = f => i => 6.86 + (wall(i) + .4 - 6.86) * f
+    strip('Verge', wide(side([span(0), span(.25), span(.5), span(.75), span(1)].map(w => [w, .005]), a), 0), green, 8)
+    for (const t of [GRAVEL, TARMAC, ASPHALT]) {
+      const [m, h, rep, u] = look[t], mid = (f, A, B) => i => A(i) + (B(i) - A(i)) * f
+      for (const [lo, hi] of ranges(i => road[i].run[sd] === t)) {
+        const sec = side([0, .33, .66, 1].map(f => [mid(f, inner, band), h]), a); if (u) sec.u = u
+        strip(t === GRAVEL ? 'Gravel trap' : 'Run-off', sec, m, rep, lo, hi)
+      }
+      for (const [lo, hi] of ranges(i => road[i].run2[sd] === t && road[i].run2[sd] !== road[i].run[sd] && band(i) < wall(i) - .3)) {
+        const sec = side([0, .33, .66, 1].map(f => [mid(f, band, i => wall(i) - .04), h + .002]), a); if (u) sec.u = u
+        strip(t === GRAVEL ? 'Gravel trap' : 'Run-off', sec, m, rep, lo, hi)
+      }
+    }
+    strip('Safety wall', side([[wall, -.09], [wall, .86], [i => wall(i) + .35, .86], [i => wall(i) + .35, -.12]], a), stone, 8)
+    for (const h of [.18, .5]) strip('Armco', side([[i => wall(i) - .01, h - .12], [i => wall(i) - .12, h], [i => wall(i) - .01, h + .12]], a), steel, 8)
   }
   const fenceMat = mat({map: tex.fence, transparent: true, alphaTest: .35, side: T.DoubleSide, roughness: .5, metalness: .6, depthWrite: false})
   tex.fence.repeat.set(1, 1)
   for (const a of [-1, 1]) {
-    const sec = [[15.3, .86], [15.3, 4.2]].map(([w, h]) => [w * a, h])
+    const sec = [[i => a * (road[i].wall[a < 0 ? 0 : 1] + .3), .86], [i => a * (road[i].wall[a < 0 ? 0 : 1] + .3), 4.2]]
     const o = strip('Catch fence', sec, fenceMat, 3.5, 0, N); o.receiveShadow = false
     o.geometry.attributes.uv.array.forEach((v, k, arr) => { if (k % 2 === 0) arr[k] = v * 1.0 })
   }
@@ -191,15 +188,15 @@ export function buildWorld(scene, renderer, tex, cond) {
   }
   // fence posts
   const posts = []
-  for (const a of [-1, 1]) for (let i = 0; i < N; i += 3) { const [x, y] = offset(i, a * 15.32); posts.push({x, y, z: level(x, y) + 2.1, sy: 4.3}) }
+  for (const a of [-1, 1]) for (let i = 0; i < N; i += 3) { const [x, y] = offset(i, a * (road[i].wall[a < 0 ? 0 : 1] + .32)); posts.push({x, y, z: level(x, y) + 2.1, sy: 4.3}) }
   instances(new T.BoxGeometry(.08, 1, .08), steel, posts, 'Fence posts', false)
 
   // tyre barriers in front of the wall where there is gravel
   const tyres = []
   for (const [side, a] of [[0, -1], [1, 1]]) for (let i = 0; i < N; i++) {
-    if (road[i].run[side] !== GRAVEL) continue
+    if (road[i].run2[side] !== GRAVEL) continue
     for (let k = 0; k < Math.round(step / .62); k++) {
-      const [x, y] = offF(i + k * .62 / step, a * 14.45)
+      const [x, y] = offF(i + k * .62 / step, a * (road[i].wall[side] - .55))
       for (let r = 0; r < 3; r++) tyres.push({x, y, z: level(x, y) + .13 + r * .25, sy: 1, color: (Math.floor((i * step + k * .62) / 2.5) % 2) ? 0x1a1c1e : r === 1 ? 0xd8ff52 : 0xf2f2ee})
     }
   }
@@ -226,7 +223,7 @@ export function buildWorld(scene, renderer, tex, cond) {
       o.position.set(x, level(x, y) + 1.36, -y); o.rotation.y = -at(i).h; boards.add(o); mats.push(o.material)
     }
     if (c.radius < 45) for (let k = 0; k < 4; k++) {
-      const i = c.start + 4 + k * 4, [x, y] = offset(i, out * 13.2), label = c.sign > 0 ? '❯' : '❮'
+      const i = c.start + 4 + k * 4, [x, y] = offset(i, out * (at(i).wall[out < 0 ? 0 : 1] - 1.8)), label = c.sign > 0 ? '❯' : '❮'
       markers.push({x, y, i, label, h: 1.9})
       const o = new T.Mesh(plane, new T.MeshBasicMaterial({map: board(label, '#e7ff52', '#161c20'), side: T.DoubleSide, toneMapped: false}))
       o.position.set(x, level(x, y) + 1.36, -y); o.rotation.y = -at(i).h; boards.add(o); mats.push(o.material)
@@ -241,7 +238,7 @@ export function buildWorld(scene, renderer, tex, cond) {
   let n = 0
   for (let i = 20; i < N; i += Math.round(70 / step)) {
     if (Math.abs(at(i).k) > 1 / 250) continue
-    const a = (n % 2 ? 1 : -1), [x, y] = offset(i, a * 17.2)
+    const a = (n % 2 ? 1 : -1), [x, y] = offset(i, a * (at(i).wall[a < 0 ? 0 : 1] + 2.2))
     if (tooClose(x, y, 16.5)) continue
     const [label, bg, fg] = brands[n++ % brands.length]
     const t = canvasTexture(renderer, 512, 128, g => { g.fillStyle = bg; g.fillRect(0, 0, 512, 128); g.fillStyle = fg; g.font = 'italic 900 70px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 68, 480) }, false)
@@ -402,20 +399,23 @@ function offF(f, w) {
 }
 
 // distance from (x, y) to the nearest road point: spatial hash nearby, coarse scan far away
+// effective distance from (x, y) to the road: centreline distance minus how far the run-off there
+// reaches beyond the standard 15 m, so scenery keeps clear of wide run-off areas
 export function nearRoad() {
   const B = 30, hash = new Map(), coarse = []
   for (let i = 0; i < N; i += 2) { const p = road[i], k = Math.floor(p.x / B) * 100003 + Math.floor(p.y / B); (hash.get(k) || hash.set(k, []).get(k)).push(p) }
   for (let i = 0; i < N; i += 10) coarse.push(road[i])
+  const extra = p => Math.max(0, Math.max(p.wall[0], p.wall[1]) - 15)
   return (x, y) => {
     const cx = Math.floor(x / B), cy = Math.floor(y / B)
     let best = 1e9
     for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
       const list = hash.get((cx + a) * 100003 + cy + b); if (!list) continue
-      for (const p of list) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < best) best = d }
+      for (const p of list) { const d = Math.hypot(p.x - x, p.y - y) - extra(p); if (d < best) best = d }
     }
-    if (best < 90 * 90) return Math.sqrt(best)
-    for (const p of coarse) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < best) best = d }
-    return Math.sqrt(best)
+    if (best < 80) return best
+    for (const p of coarse) { const d = Math.hypot(p.x - x, p.y - y) - extra(p); if (d < best) best = d }
+    return best
   }
 }
 void wrap; void reversed

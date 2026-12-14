@@ -59,11 +59,12 @@ export function brakeAxle(axle, speed, pedalForce, capacity, sideDemand, dt, abs
   return sum/4
 }
 
-export function kerbHeight(distance) {
-  if (distance < 6.94 || distance >= 7.93) return 0
-  if (distance < 7.24) return .05*(distance-6.94)/.30
-  if (distance < 7.85) return .05+.026*(distance-7.24)/.61
-  return .076*(7.93-distance)/.08
+export function kerbHeight(distance, w = .99) {
+  const d = distance - 6.94                       // kerb profile: ramp up, gentle crown, drop at the outer edge
+  if (d < 0 || d >= w) return 0
+  if (d < .3) return .05 * d / .3
+  if (d < w - .08) return .05 + .026 * (d - .3) / Math.max(.1, w - .38)
+  return .076 * (w - d) / .08
 }
 
 export function suspension(corner, ground, dt) {
