@@ -2,6 +2,8 @@
 // The Porsche bank (from two onboard recordings) also has an off-throttle overrun loop.
 const BANKS={
  gt3:{dir:'gt3/',layers:[['lift',5340],['drive',5820],['dash',6610],['limit',7330]],limiter:7950},
+ // Ferrari 296 GT3: Paul Ricard onboard, rpm anchored on the dash's speed x gear (tools/ferrari_ricard.py)
+ f296:{dir:'f296/',layers:[['on0',5235],['on3',6702],['on4',7004],['on5',7337]],off:[['off1',6621]],limiter:7550},
  gt3r:{dir:'gt3r/',layers:[['on2',5066],['on3',5762],['on4',6311],['on5',7002],['on6',7635],['on7',8305],['on8',8783]],off:[['off0',5032],['off1',6886],['off2',8666]],limiter:9350},
 }
 export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
@@ -69,6 +71,7 @@ export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,fil
   smooth(filter.frequency,Math.min(14900,5200+R*.53*(7950/B.limiter)+L*5600))
   const weights={}
   function layer(list,vol){
+   if(list.length===1){const [n,rpm]=list[0];weights[n]=(weights[n]||0)+vol*vol;smooth(bank.get(n).src.playbackRate,Math.max(.20,Math.min(1.7,R/rpm)),.018);return}
    let i=1
    while(i<list.length-1&&R>list[i][1])i++
    const [a,lo]=list[i-1],[b,hi]=list[i]
