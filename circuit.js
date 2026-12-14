@@ -11,7 +11,9 @@ export function prepareCar(gl){
  gl.scene.traverse(o=>{if(o.isMesh)parts.push(o)})
  const hubs=new Map()
  for(let o of parts){
-  let node=gl.parser.associations.get(o)?.nodes
+  let owner=o
+  while(owner.parent && gl.parser.associations.get(owner)?.nodes===undefined)owner=owner.parent
+  const node=gl.parser.associations.get(owner)?.nodes
   if(o.name.includes('canale_blur'))continue
   if(node>=140&&node<=188){
    let p=new T.Box3().setFromObject(o).getCenter(V()),front=p.z>0,left=p.x>0,key=(front?'Front':'Rear')+(left?' left':' right')
@@ -25,7 +27,14 @@ export function prepareCar(gl){
   }else if(node>=408&&node<=440||node>=473&&node<=478){steering.attach(o)}
   else body.attach(o)
   if(o.material.name==='EXT_Body_LPT'){o.material.roughness=.32;o.material.metalness=.22}
-  if(o.material.name==='ILL_Fari_post_LPT')brakes.push(o.material)
+  if(node===107){
+   const lamp=o.material.clone()
+   lamp.emissiveMap=lamp.map
+   lamp.color.set(0x9b1920)
+   lamp.emissive.set(0xff0810)
+   o.material=lamp
+   brakes.push(lamp)
+  }
   o.castShadow=!o.material.transparent;o.receiveShadow=false
  }
  const pivot=new T.Box3().setFromObject(steering).getCenter(V())
@@ -120,20 +129,24 @@ export async function build(canvas,trees,markers){
  const ahead=V(),target=V(),up=V(0,1,0)
  function frame(p,view,preview=false){
  let {x,y,h}=p,z=level(x,y),grade=slope(x,y,h),bank=slope(x,y,h+Math.PI/2)
- let bump=Math.abs(p.side)>6.1&&Math.abs(p.side)<8.7?.025*Math.sin(p.spin*.92):0
- root.position.set(x,z+.021+Math.abs(bump),-y)
+ root.position.set(x,z+.021,-y)
  root.rotation.set(-Math.atan(grade),Math.PI-h,-Math.atan(bank),'YXZ')
- body.rotation.x=-.00195*p.ax;body.rotation.z=-.0021*p.ay;body.position.y=-.000009*p.u*p.u
+ const [fl,fr,rl,rr]=p.corners.map(corner=>corner.body)
+ body.rotation.x=-.00195*p.ax-(fl+fr-rl-rr)/(2*2.73)
+ body.rotation.z=-.0021*p.ay+(fl+rl-fr-rr)/(2*1.705)
+ body.position.y=(fl+fr+rl+rr)/4-.000009*p.u*p.u
  for(let wheel of wheels){
+  const k=(wheel.front?0:2)+(wheel.left?0:1)
+  wheel.hub.position.y=.35+p.corners[k].wheel
   wheel.hub.rotation.y=wheel.front?-p.steer:0;wheel.spin.rotation.x=p.spin%(Math.PI*2)
  }
  steering.rotation.z=-p.steer*10
- for(let m of brakes){m.emissive.set(0xff0900);m.emissiveIntensity=p.brake>.07?4:.1}
+ for(let m of brakes)m.emissiveIntensity=p.brake>.07?2.4:.14
  let dir=h-(view?0:clamp(p.r*.094+Math.atan2(p.v,Math.max(8,p.u))*.32,-.21,.21))
  ahead.set(Math.sin(dir),0,-Math.cos(dir))
  let dist=view===2?-.21:view===1?-1.35:7.45
  c.position.copy(root.position).addScaledVector(ahead,-dist)
- c.position.y=level(c.position.x,-c.position.z)+(view===2?.99:view===1?1.1:2.91)+bump
+ c.position.y=level(c.position.x,-c.position.z)+(view===2?.99:view===1?1.1:2.91)+(view?body.position.y*.25:0)
  if(view===2){c.position.x-=.35*Math.cos(h);c.position.z-=.35*Math.sin(h)}
  target.copy(c.position).addScaledVector(ahead,25);target.y+=grade*25-(view?1.12:4.7)+p.ax*.014
  if(preview){

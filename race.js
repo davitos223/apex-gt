@@ -6,7 +6,7 @@ let render3d=null,loading=false
 const poses=[-10,-5,0,5,10].map(deg=>{let i=new Image();i.src='yaw'+deg+'.webp';return i})
 img.src='yaw0.webp'
 let W,H,F,horizon,car=spawn(),keys={},active=false,muted=false,hood=0,last=0,acc=0,best=0,message='',hold=0
-const audio=raceAudio(()=>active&&!muted,()=>hood?1:0)
+const audio=raceAudio(()=>active&&!muted)
 try{best=Number(localStorage.glenmore1)||0}catch{}
 function resize(){let d=Math.min(devicePixelRatio,1.5,2100/innerWidth);W=canvas.width=Math.round(innerWidth*d);H=canvas.height=Math.round(innerHeight*d);F=Math.min(H*1.1,Math.max(W*.73,H*.65));g.imageSmoothingQuality='high'}
 addEventListener('resize',resize);resize()
@@ -51,7 +51,7 @@ function roadView(){
  sn=Math.sin(a);cs=Math.cos(a)
  let behind=hood?-.92:7.6
  eyeX=car.x-behind*sn;eyeY=car.y-behind*cs;height=hood?1.09:2.95
- horizon=H*(hood?.455:.365)+car.ax*.001*H+Math.sin(car.spin*4)*Math.min(car.u,34)*(Math.abs(car.side)>6.7?.09:.009)
+ horizon=H*(hood?.455:.365)+car.ax*.001*H
  let bg=g.createLinearGradient(0,0,0,horizon);bg.addColorStop(0,'#6194c4');bg.addColorStop(.82,'#e1ebed');bg.addColorStop(1,'#ffecce')
  g.fillStyle=bg;g.fillRect(0,0,W,H)
  let w=F*4,origin=-(a/(Math.PI*2)%1+1)%1*w
@@ -108,7 +108,16 @@ function roadView(){
  g.save();g.translate(W/2,y);g.rotate(-car.ay*.0016)
  g.fillStyle='#080d11a1';g.beginPath();g.ellipse(k*w*.027,h*.337,w*.37,h*.118,0,0,Math.PI*2);g.fill()
  g.drawImage(pic,-w/2,-h/2,w,h)
- if(car.brake>.1){g.fillStyle='#ff2626';g.shadowColor='red';g.shadowBlur=15;for(let s of [-1,1])g.fillRect(w*(s*.244+k*.044)-w*.055,h*(.139-s*k*.009),w*.11,h*.027)}
+ if(car.brake>.07){
+  // Lamp centres in each 340 x 272 reference pose, left to right.
+  const lamps=[[[61,169],[207,178]],[[77,172],[226,177]],[[95,174],[245,174]],[[113,177],[263,172]],[[133,178],[279,169]]]
+  g.scale(w/340,h/272);g.translate(-170,-136)
+  g.strokeStyle='#ff2531';g.lineWidth=1.8;g.lineJoin='round'
+  for(const [x,y] of lamps[k+2]){
+   g.save();g.translate(x,y);g.rotate(-k*.037)
+   g.beginPath();g.moveTo(-14,-3);g.lineTo(12,-4);g.lineTo(16,0);g.lineTo(12,4);g.lineTo(-12,4);g.lineTo(-16,0);g.closePath();g.stroke();g.restore()
+  }
+ }
  g.restore()
  }
 }

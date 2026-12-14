@@ -1,8 +1,7 @@
-export function raceAudio(enabled,perspective){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
- const outer=[['idle',1300],['warm',2055],['low',2600],['mid',3290],['rise',4450],['pull',5730],['rush',6650],['top',7580]]
- const inner=[...outer.slice(0,4),['lift',5340],['drive',5820],['dash',6610],['limit',7330]]
+export function raceAudio(enabled){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
+ const inner=[['lift',5340],['drive',5820],['dash',6610],['limit',7330]]
  const bank=new Map(),notes=new Map()
- let fireAt=-10,lastGear=0,previousCut=0,blend=0,boot=0
+ let lastGear=0,previousCut=0
  const smooth=(param,v,d=.024)=>param.setTargetAtTime(v,ctx.currentTime,d)
  function note(name,amount){
   if(!notes.has(name))return
@@ -16,10 +15,10 @@ export function raceAudio(enabled,perspective){let ctx,master,filter,bus,ready,p
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.ratio.value=4
   bus=ctx.createGain();filter=ctx.createBiquadFilter();filter.type='lowpass';filter.Q.value=.55
   bus.connect(filter).connect(comp).connect(master).connect(ctx.destination)
-  ready=Promise.all([...new Set([...outer,...inner].map(a=>a[0]).concat(['shift','fire']))].map(async name=>{
+  ready=Promise.all([...new Set(inner.map(a=>a[0]).concat('shift'))].map(async name=>{
    let res=await fetch('gt3/'+name+'.wav');if(!res.ok)throw Error(name)
    const buffer=await ctx.decodeAudioData(await res.arrayBuffer())
-   if(name==='shift'||name==='fire'){notes.set(name,buffer);return}
+   if(name==='shift'){notes.set(name,buffer);return}
    const src=ctx.createBufferSource(),gain=ctx.createGain();gain.gain.value=0
    src.buffer=buffer;src.loop=true;src.connect(gain).connect(bus)
    bank.set(name,{src,gain})
@@ -36,8 +35,6 @@ export function raceAudio(enabled,perspective){let ctx,master,filter,bus,ready,p
   let cut=p.cut&&!p.blip?.28:R>7950&&Math.sin(now*104)>0?.23:1
   smooth(bus.gain,cut,.006)
   smooth(filter.frequency,Math.min(14900,5200+R*.53+L*5600))
-  const pos=perspective()
-  blend+=.13*(pos-blend)
   const weights={}
   function layer(list,vol){
    let i=1
@@ -46,11 +43,10 @@ export function raceAudio(enabled,perspective){let ctx,master,filter,bus,ready,p
    const u=Math.max(0,Math.min(1,Math.log(Math.max(1,R)/lo)/Math.log(hi/lo)))
    for(const [name,rpm,w] of [[a,lo,Math.cos(u*Math.PI/2)],[b,hi,Math.sin(u*Math.PI/2)]]){
     weights[name]=(weights[name]||0)+(vol*w)**2
-    smooth(bank.get(name).src.playbackRate,Math.max(.5,Math.min(1.7,R/rpm)),.018)
+    smooth(bank.get(name).src.playbackRate,Math.max(.20,Math.min(1.7,R/rpm)),.018)
    }
   }
-  layer(outer,Math.cos(blend*Math.PI/2));layer(inner,Math.sin(blend*Math.PI/2))
-  const fade=Math.min(1,Math.max(0,(now-fireAt-.32)/.78)+L)
-  for(const [name,{gain}] of bank)smooth(gain.gain,Math.sqrt(weights[name]||0)*fade*(.77+.46*L+.1*p.boost),.026)
+  layer(inner,1)
+  for(const [name,{gain}] of bank)smooth(gain.gain,Math.sqrt(weights[name]||0)*(.77+.46*L+.1*p.boost),.026)
  }
 return {start(){init();ctx.resume()},update(car){p=car;mix()},stop(){if(master)smooth(master.gain,0)}}}
