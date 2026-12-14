@@ -7,7 +7,7 @@ const {spawn, tick, shift, at, offset, wrap, clamp, advice, flyingStart} = H
 const $ = id => document.getElementById(id)
 
 // ---------------------------------------------------------------- settings
-const DEFAULTS = {volume: 70, abs: 2, tc: 2, assist: true, hints: true, ghost: true, wing: 'medium', quality: 'high', sens: 100, dead: 6, gamma: 140, tilt: false, track: 'glenmore', dir: 'f', cond: 'day', bindings: {}}
+const DEFAULTS = {volume: 70, abs: 2, tc: 2, assist: true, hints: true, ghost: true, wing: 'medium', car: 'temerario', quality: 'high', sens: 100, dead: 6, gamma: 140, tilt: false, track: 'glenmore', dir: 'f', cond: 'day', bindings: {}}
 const store = {
   get(k, d) { try { const v = localStorage.getItem('apexgt.' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
   set(k, v) { try { localStorage.setItem('apexgt.' + k, JSON.stringify(v)) } catch { /* private mode */ } },
@@ -15,7 +15,7 @@ const store = {
 const S = {...DEFAULTS, ...store.get('settings', {})}
 if (matchMedia('(pointer:coarse)').matches && !store.get('settings', null)) S.quality = 'medium'
 const save = () => store.set('settings', S)
-H.setAero(S.wing)
+H.setAero(S.wing); H.setCar(S.car)
 // migrate the original single best time
 try { const old = Number(localStorage.glenmore1); if (old && !store.get('best.glenmore:f:dry', null)) store.set('best.glenmore:f:dry', {time: old, splits: []}) } catch { /* ignore */ }
 
@@ -132,9 +132,10 @@ function roadView() {
 let car, view = 0, active = false, muted = false, last = 0, acc = 0, message = '', hold = 0, messageClass = ''
 let engine = null, loading = false, ready = false
 let best = null, board = [], cur = null, ghostRec = [], sectorBest = [], lastSplits = []
-const audio = raceAudio(() => active && !muted, () => S.volume / 100)
+const audio = raceAudio(() => active && !muted, () => S.volume / 100, H.currentCar().sound)
 const settings = () => ({abs: Number(S.abs), tc: Number(S.tc), assist: !!S.assist, grip: CONDITIONS[S.cond].grip})
-const key = () => `${S.track}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}`
+const carTag = () => S.car === 'temerario' ? '' : ':' + S.car
+const key = () => `${S.track}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}${carTag()}`
 const time = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(3).padStart(6, '0')
 const short = t => t >= 60 ? time(t) : t.toFixed(3)
 
@@ -171,7 +172,7 @@ function finish(t, bad, splits) {
   const secs = [splits[0], splits[1] - splits[0], splits[2] - splits[1]]
   lastSplits = secs
   if (bad) { message = 'Lap invalid · ' + time(t); messageClass = ''; hold = 3.5; newLapRecording(); return }
-  const entry = {time: t, splits, date: Date.now(), aids: `${S.wing[0].toUpperCase() + S.wing.slice(1)} wing · ABS ${['off', 'low', 'high'][S.abs]} · TC ${['off', 'low', 'high'][S.tc]}${S.assist ? '' : ' · no assist'}`}
+  const entry = {time: t, splits, date: Date.now(), aids: `${H.currentCar().short} · ${S.wing[0].toUpperCase() + S.wing.slice(1)} wing · ABS ${['off', 'low', 'high'][S.abs]} · TC ${['off', 'low', 'high'][S.tc]}${S.assist ? '' : ' · no assist'}`}
   board.push(entry); board.sort((a, b) => a.time - b.time); board = board.slice(0, 10); store.set('board.' + key(), board)
   if (!best || t < best.time) {
     const trace = Array.from(cur, (v, i) => v < 0 ? (cur[Math.max(0, i - 1)] || 0) : +v.toFixed(3))
@@ -196,21 +197,28 @@ function outline(pts) {
   return `<svg viewBox="0 0 100 100" aria-hidden=true><path d="${d}Z"/><circle cx="${cx}" cy="${cy}" r=5 /></svg>`
 }
 for (const t of TRACKS) outlines[t.id] = outline(t.points || buildLayout(t.segments, 20).points)
-const bestFor = id => store.get(`best.${id}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}`, null)
+const bestFor = id => store.get(`best.${id}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}${carTag()}`, null)
 
 function renderMenu() {
   const def = H.track
   const [a, ...rest] = def.name.toUpperCase().split(' ')
   $('title').innerHTML = a + '<br><b>' + rest.join(' ') + '</b>'
   $('title').style.fontSize = Math.max(a.length, rest.join(' ').length) > 10 ? 'clamp(36px,4.6vw,72px)' : ''
-  $('facts').textContent = `Temerario GT3 · ${(H.length / 1000).toFixed(2)} km · ${H.corners.length} corners · ${CONDITIONS[S.cond].name}${S.dir === 'r' ? ' · Reverse' : ''}`
+  $('facts').textContent = `${H.currentCar().short} · ${(H.length / 1000).toFixed(2)} km · ${H.corners.length} corners · ${CONDITIONS[S.cond].name}${S.dir === 'r' ? ' · Reverse' : ''}`
   $('tracks').innerHTML = TRACKS.map(t => { const pb = bestFor(t.id); return `<button data-id=${t.id} class="${t.id === S.track ? 'on' : ''}" title="${t.blurb}">${outlines[t.id]}<div><strong>${t.name}</strong><em>${pb ? 'Best ' + time(pb.time) : 'No lap set'}</em></div></button>` }).join('')
   $('tip').textContent = def.blurb
   for (const b of $('tracks').children) b.onclick = () => { S.track = b.dataset.id; save(); change() }
-  $('direction').value = S.dir; $('conditions').value = S.cond
+  $('direction').value = S.dir; $('conditions').value = S.cond; $('car').value = S.car
   $('version').textContent = engine ? '3D · ' + VIEWS.join(' / ') : 'Lightweight view'
 }
 $('conditions').innerHTML = Object.entries(CONDITIONS).map(([k, c]) => `<option value=${k}>${c.name}${c.wet ? ' · less grip' : ''}</option>`).join('')
+$('car').innerHTML = Object.entries(H.CARS).map(([k, c]) => `<option value=${k}>${c.name}</option>`).join('')
+$('car').onchange = async e => {
+  S.car = e.target.value; save(); H.setCar(S.car); audio.setCar?.(H.currentCar().sound)
+  if (engine) { $('version').textContent = 'Loading ' + H.currentCar().short + '…'; loading = true
+    await engine.setCar(S.car, f => { $('version').textContent = 'Loading ' + H.currentCar().short + ' · ' + Math.round(f * 100) + '%' }); loading = false }
+  $('tip').textContent = H.currentCar().blurb; loadRecords(); renderMenu(); $('tip').textContent = H.currentCar().blurb
+}
 $('direction').onchange = e => { S.dir = e.target.value; save(); change() }
 $('conditions').onchange = e => { S.cond = e.target.value; save(); change() }
 async function change() {
@@ -227,7 +235,7 @@ for (const t of document.querySelectorAll('.tabs button')) t.onclick = () => {
   for (const s of document.querySelectorAll('#settings section')) s.hidden = s.dataset.tab !== t.dataset.tab
 }
 function renderBoard() {
-  $('board-key').textContent = `${H.track.name} · ${S.dir === 'r' ? 'reverse' : 'forward'} · ${CONDITIONS[S.cond].wet ? 'damp' : 'dry'}`
+  $('board-key').textContent = `${H.currentCar().short} · ${H.track.name} · ${S.dir === 'r' ? 'reverse' : 'forward'} · ${CONDITIONS[S.cond].wet ? 'damp' : 'dry'}`
   $('board-rows').innerHTML = board.length ? board.map((e, k) => `<tr class="${best && e.time === best.time ? 'me' : ''}"><td>${k + 1}</td><td>${time(e.time)}</td>${[0, 1, 2].map(j => `<td>${(j ? e.splits[j] - e.splits[j - 1] : e.splits[0])?.toFixed(2) ?? '—'}</td>`).join('')}<td>${e.aids || ''}</td><td>${new Date(e.date).toLocaleDateString()}</td></tr>`).join('') : '<tr><td colspan=7>No laps yet. Set one!</td></tr>'
 }
 $('board-clear').onclick = () => { if (!confirm('Clear the laps and ghost stored for this track, direction and conditions?')) return; store.set('board.' + key(), []); store.set('best.' + key(), null); loadRecords(); renderBoard(); renderMenu() }
@@ -392,7 +400,7 @@ function updateHud() {
     spans[s].className = done ? ['purple', 'green', 'yellow'][sectorClass(s, car.splits)] : car.lap && car.gate === s ? 'live' : ''
   }
   $('speed').textContent = Math.round(Math.abs(car.u) * 3.6); $('gear').textContent = car.gear < 0 ? 'R' : car.gear
-  $('rpm').style.width = Math.min(100, car.rpm / 80) + '%'; $('rpm').style.background = car.rpm > 7450 ? (performance.now() % 160 < 80 ? '#ff5337' : '#3a4650') : car.rpm > 6900 ? '#ffc43a' : '#d8ff52'
+  const rl = H.currentCar().redline; $('rpm').style.width = Math.min(100, car.rpm / rl * 100) + '%'; $('rpm').style.background = car.rpm > rl - 550 ? (performance.now() % 160 < 80 ? '#ff5337' : '#3a4650') : car.rpm > rl - 1100 ? '#ffc43a' : '#d8ff52'
   $('status').textContent = Math.round(car.rpm) + ' rpm'
   $('absl').className = car.abs ? 'on' : ''; $('tcl').className = car.tc || car.spinning ? 'on' : ''; $('autol').className = car.auto ? 'on' : ''
   const hint = S.hints ? advice(car, settings().grip) : null
@@ -451,8 +459,8 @@ requestAnimationFrame(draw)
 // handle for debugging from the console
 window.apex = {get car() { return car }, get engine() { return engine }, H, S}
 if (scene.getContext('webgl2', {antialias: true, alpha: false, powerPreference: 'high-performance'})) {
-  loading = true; $('version').textContent = 'Loading Temerario GT3…'
-  build(scene, f => { $('version').textContent = 'Loading Temerario GT3 · ' + Math.round(f * 100) + '%' })
+  loading = true; $('version').textContent = 'Loading ' + H.currentCar().short + '…'
+  build(scene, f => { $('version').textContent = 'Loading ' + H.currentCar().short + ' · ' + Math.round(f * 100) + '%' }, S.car)
     .then(async e => { engine = e; engine.setQuality(S.quality); $('version').textContent = 'Building circuit…'; await engine.loadTrack(S.cond); loading = false; renderMenu() })
     .catch(fallback)
   scene.addEventListener('webglcontextlost', () => fallback())

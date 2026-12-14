@@ -1,11 +1,22 @@
-import {shaftRPM, redline, tractiveForce, brakeAxle, kerbHeight, suspension, slipCurve} from './dynamics.js'
+import {shaftRPM, redline, car as CAR, setCar as pickCar, CARS, tractiveForce, brakeAxle, kerbHeight, suspension, slipCurve} from './dynamics.js'
 import {CatmullRomCurve3, Vector3} from 'three'
 import {buildLayout, elevationFromKeys} from './layout.js'
 
 export const clamp = (x, a, b) => Math.max(a, Math.min(x, b))
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 const G = 9.81, m = 1340
-const DRAG = [1.9, 3.6, .25], GRIP = [.64, .42, 1.12]
+// Run-off: grip, plus rolling drag that grows with speed (deep gravel bites hard at 150 km/h but
+// lets a car crawl back out on the throttle, as in real traps and in sims)
+const GRIP = [.66, .5, 1.12]
+const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25]
+
+// Tyre lateral force: Pacejka magic formula. Rises linearly with slip angle, peaks around 7-9 degrees,
+// then falls away gently, so overdriving the front scrubs speed and the rear lets go progressively.
+const PAC_C = 1.45, PAC_E = .12
+const magic = (alpha, Fz, stiffness) => {
+  const B = stiffness / (PAC_C * Fz), x = B * alpha
+  return Fz * Math.sin(PAC_C * Math.atan(x - PAC_E * (x - Math.atan(x))))
+}
 
 // ---------------------------------------------------------------------------
 // Track state. These are live ES-module bindings: importers see the active track.
@@ -152,6 +163,9 @@ export const AERO = {low: {down: 2.5, drag: .54}, medium: {down: 3.3, drag: .64}
 let aero = AERO.medium
 export function setAero(key) { aero = AERO[key] || AERO.medium; if (track) buildProfile() }
 export const aeroLevel = () => aero
+export {CARS}
+export function setCar(id) { const c = pickCar(id); if (track) buildProfile(); return c }
+export const currentCar = () => CAR
 
 // Car capability used by the advisor and flying starts (measured from this model).
 export const lateralLimit = v => 12 + aero.down * .00075 * v * v
@@ -205,7 +219,7 @@ export function spawn(i = 0, speed = 0) {
     gear: 1, rpm: 1300, load: 0, boost: 0, cut: 0, blip: 0, abs: false, tc: false, absTime: 0, tcTime: 0, spinning: false,
     auto: true, clock: 0, lap: 0, gate: 0, splits: [], invalid: false, spin: 0, impact: 0, stopped: 0, slide: 0,
     rear: 0, front: 0, lockF: 0, kx: 0, ky: 0, impactSpeed: 0, hits: 0}
-  if (speed > 0) { let g = 1; while (g < 6 && shaftRPM(speed, g) > 6900) g++; p.gear = g; p.rpm = shaftRPM(speed, g) }
+  if (speed > 0) { let g = 1; while (g < 6 && shaftRPM(speed, g) > redline * .86) g++; p.gear = g; p.rpm = shaftRPM(speed, g) }
   return p
 }
 export function shift(p, d) {
@@ -240,11 +254,12 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   if (p.gear === -1) { reverseTick(p, dt); track3(p, dt, finish); return }
 
   if (p.auto) {
-    if ((p.rpm > 7630 && p.gas > .4) || (p.rpm > 6600 && p.gas > .05 && p.gas < .5 && shaftRPM(u, p.gear + 1) > 4200)) shift(p, 1)
-    else if (p.rpm < (p.brake > .15 ? 5100 : 4350) && p.gear > 1 && shaftRPM(u, p.gear - 1) < 7400) shift(p, -1)
+    const k = redline / 8000
+    if ((p.rpm > 7630 * k && p.gas > .4) || (p.rpm > 6600 * k && p.gas > .05 && p.gas < .5 && shaftRPM(u, p.gear + 1) > 4200 * k)) shift(p, 1)
+    else if (p.rpm < (p.brake > .15 ? 5100 : 4350) * k && p.gear > 1 && shaftRPM(u, p.gear - 1) < 7400 * k) shift(p, -1)
   }
   const wheelRPM = shaftRPM(u, p.gear)
-  p.rpm = follow(p.rpm, Math.min(8000, Math.max(1300 + p.gas * 1650, wheelRPM) + (p.blip ? 370 : 0) + (p.spinning ? 900 * p.gas : 0)), 19)
+  p.rpm = follow(p.rpm, Math.min(redline, Math.max(CAR.idle + p.gas * 1650, wheelRPM) + (p.blip ? 370 : 0) + (p.spinning ? 900 * p.gas : 0)), 19)
   p.load = p.cut || p.brake > .09 || wheelRPM >= redline ? 0 : p.gas
   p.boost = follow(p.boost, p.load * Math.min(1, p.rpm / 4300), 5)
 
@@ -253,12 +268,20 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
   const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? 1.07 : 1.13))
   const transfer = clamp(m * p.ax * .30 / 2.73, -2900, 2900)
-  const F = .5 * (contact[0] + contact[1]) * ((.465 * m * G + .43 * down) * crest - transfer)
-  const R = .5 * (contact[2] + contact[3]) * ((.535 * m * G + .57 * down) * crest + transfer)
-  const af = p.steer - Math.atan2(v + 1.46 * r, Math.max(u, 5)), ar = -Math.atan2(v - 1.27 * r, Math.max(u, 5))
+  // load sensitivity: friction falls a little as an axle carries more load than at rest
+  const wf = CAR.front, wr = 1 - wf, af0 = CAR.aeroFront, lf = 2.73 * wr, lr = 2.73 * wf
+  const loadF = (wf * m * G + af0 * down) * crest - transfer, loadR = (wr * m * G + (1 - af0) * down) * crest + transfer
+  const sens = (z, z0) => 1 - .08 * (z / z0 - 1)
+  const F = .5 * (contact[0] + contact[1]) * loadF * sens(loadF, wf * m * G) * 1.06
+  const R = .5 * (contact[2] + contact[3]) * loadR * sens(loadR, wr * m * G) * 1.06
+  // lateral load transfer (CG .45 m, track 1.62 m), 56% carried by the stiffer front: the loaded
+  // outside tyre gains less grip than the inside one loses, so the front saturates first (safe understeer)
+  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .56 * roll / Math.max(1, loadF / 2), dR = .44 * roll / Math.max(1, loadR / 2)
+  const Fl = F * (1 - .09 * Math.min(1, dF) ** 2), Rl = R * (1 - .09 * Math.min(1, dR) ** 2)
+  const af = p.steer - Math.atan2(v + lf * r, Math.max(u, 5)), ar = -Math.atan2(v - lr * r, Math.max(u, 5))
   // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
-  const sf = ((.465 * m * G + .43 * down) / (.465 * m * G)) ** .8, sr = ((.535 * m * G + .57 * down) / (.535 * m * G)) ** .8
-  let fy = F * Math.tanh(af * 95000 * sf / F), ry = R * Math.tanh(ar * 168000 * sr / R)
+  const sf = ((wf * m * G + af0 * down) / (wf * m * G)) ** .8, sr = ((wr * m * G + (1 - af0) * down) / (wr * m * G)) ** .8
+  let fy = magic(af, Fl, CAR.frontStiff * sf), ry = magic(ar, Rl, CAR.rearStiff * sr)
   const drive = p.load * tractiveForce(p.rpm, p.gear) * (.82 + .18 * p.boost)
   const brake = p.brake * 19500
   const front = -brakeAxle(p.axles[0], u, brake * .68, F * .8, fy, dt, settings.abs)
@@ -288,13 +311,13 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   ry *= Math.sqrt(Math.max(0, 1 - (rear / R) ** 2)) * (1 - .3 * (p.spinAmount || 0)) * (1 - .72 * p.axles[1].lock)
   p.front = front; p.rear = rear
   const lateral = fy * Math.cos(p.steer) + front * Math.sin(p.steer)
-  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - aero.drag * u * u) / m - (off ? DRAG[surface] : .16)
+  let ax = (rear + front * Math.cos(p.steer) - fy * Math.sin(p.steer) - aero.drag * u * u) / m - (off ? Math.min(7, DRAG[surface](u)) : .16)
   ax -= G * slope(p.x, p.y, p.h) * Math.min(u, 1); const ay = (lateral + ry) / m
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
   p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
-  p.r = r + (1.46 * lateral - 1.27 * ry - (3000 + 3000 * p.brake) * r) / 1910 * dt
-  if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * 1.27, 45 * k) }
+  p.r = r + (lf * lateral - lr * ry - (3000 + 3000 * p.brake) * r) / 1910 * dt
+  if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * lr, 45 * k) }
   p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
   p.spin += p.u * dt / .34
   track3(p, dt, finish)

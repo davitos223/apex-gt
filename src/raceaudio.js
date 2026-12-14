@@ -1,5 +1,11 @@
-export function raceAudio(enabled,volume=()=>.7){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
- const inner=[['lift',5340],['drive',5820],['dash',6610],['limit',7330]]
+// Engine banks per car: loops recorded at a known rpm, crossfaded and pitch-shifted to the live rpm.
+// The Porsche bank (from two onboard recordings) also has an off-throttle overrun loop.
+const BANKS={
+ gt3:{dir:'gt3/',layers:[['lift',5340],['drive',5820],['dash',6610],['limit',7330]],limiter:7950},
+ gt3r:{dir:'gt3r/',layers:[['low',3800],['mid',5200],['high',6600],['top',7900],['limit',8700]],off:['lift',6000],limiter:9350},
+}
+export function raceAudio(enabled,volume=()=>.7,bankId='gt3'){let ctx,master,filter,bus,ready,playing=false,fail=false,p;let sound=()=>ctx||new AudioContext();
+ let B=BANKS[bankId]||BANKS.gt3,generation=0
  const bank=new Map(),notes=new Map()
  let lastGear=0,previousCut=0,lastHits=0,noiseBuf,squeal,squealGain,wind,windGain,windFilter
  const smooth=(param,v,d=.024)=>param.setTargetAtTime(v,ctx.currentTime,d)
@@ -22,14 +28,22 @@ export function raceAudio(enabled,volume=()=>.7){let ctx,master,filter,bus,ready
   src().connect(squeal).connect(squealGain).connect(master)
   windFilter=ctx.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=600;windGain=ctx.createGain();windGain.gain.value=0
   src().connect(windFilter).connect(windGain).connect(master)
-  ready=Promise.all([...new Set(inner.map(a=>a[0]).concat('shift'))].map(async name=>{
-   let res=await fetch('gt3/'+name+'.wav');if(!res.ok)throw Error(name)
+  loadBank()
+ }
+ function loadBank(){
+  const gen=++generation,b=B
+  for(const {src} of bank.values())try{src.stop()}catch{}
+  bank.clear();notes.clear();playing=false;fail=false
+  const names=[...new Set(b.layers.map(a=>a[0]).concat(b.off?[b.off[0]]:[],'shift'))]
+  ready=Promise.all(names.map(async name=>{
+   let res=await fetch(b.dir+name+'.wav');if(!res.ok)throw Error(name)
+   if(gen!==generation)return
    const buffer=await ctx.decodeAudioData(await res.arrayBuffer())
    if(name==='shift'){notes.set(name,buffer);return}
    const src=ctx.createBufferSource(),gain=ctx.createGain();gain.gain.value=0
    src.buffer=buffer;src.loop=true;src.connect(gain).connect(bus)
    bank.set(name,{src,gain})
-  })).then(()=>{for(let {src} of bank.values())src.start();playing=true}).catch(()=>fail=true)
+  })).then(()=>{if(gen!==generation)return;for(let {src} of bank.values())src.start();playing=true}).catch(()=>fail=true)
  }
  function mix(){
 
@@ -50,9 +64,9 @@ export function raceAudio(enabled,volume=()=>.7){let ctx,master,filter,bus,ready
   if(!playing)return
   if(p.cut>previousCut&&p.gear&&lastGear)note('shift',.44)
   previousCut=p.cut;lastGear=p.gear
-  let cut=p.cut&&!p.blip?.28:R>7950&&Math.sin(now*104)>0?.23:1
+  let cut=p.cut&&!p.blip?.28:R>B.limiter&&Math.sin(now*104)>0?.23:1
   smooth(bus.gain,cut,.006)
-  smooth(filter.frequency,Math.min(14900,5200+R*.53+L*5600))
+  smooth(filter.frequency,Math.min(14900,5200+R*.53*(7950/B.limiter)+L*5600))
   const weights={}
   function layer(list,vol){
    let i=1
@@ -64,7 +78,12 @@ export function raceAudio(enabled,volume=()=>.7){let ctx,master,filter,bus,ready
     smooth(bank.get(name).src.playbackRate,Math.max(.20,Math.min(1.7,R/rpm)),.018)
    }
   }
-  layer(inner,1)
+  if(B.off){
+   // on throttle: the drive bank; lifting fades to the overrun loop
+   const on=Math.min(1,.18+L*.82);layer(B.layers,on)
+   const [name,rpm]=B.off;weights[name]=(weights[name]||0)+(1-on)**2*1.3
+   smooth(bank.get(name).src.playbackRate,Math.max(.25,Math.min(1.8,R/rpm)),.018)
+  }else layer(B.layers,1)
   for(const [name,{gain}] of bank)smooth(gain.gain,Math.sqrt(weights[name]||0)*(.77+.46*L+.1*p.boost),.026)
  }
-return {start(){init();ctx.resume()},update(car){p=car;mix()},stop(){if(master)smooth(master.gain,0)},beep(f=880,t=.12){if(!ctx)return;const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.value=.12*volume();o.connect(g).connect(ctx.destination);o.start();g.gain.setTargetAtTime(0,ctx.currentTime+t*.6,.03);o.stop(ctx.currentTime+t+.2)}}}
+return {setCar(id){B=BANKS[id]||BANKS.gt3;if(ctx&&master)loadBank()},start(){init();ctx.resume()},update(car){p=car;mix()},stop(){if(master)smooth(master.gain,0)},beep(f=880,t=.12){if(!ctx)return;const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.value=.12*volume();o.connect(g).connect(ctx.destination);o.start();g.gain.setTargetAtTime(0,ctx.currentTime+t*.6,.03);o.stop(ctx.currentTime+t+.2)}}}

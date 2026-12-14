@@ -9,6 +9,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
 import {level, slope, clamp, track} from './handling.js'
 import {buildWorld, makeTextures} from './track.js'
 import {loadCar} from './carmodel.js'
+import {CARS} from './dynamics.js'
 
 const V = (...x) => new T.Vector3(...x)
 
@@ -26,7 +27,57 @@ export const QUALITY = {
 }
 export const VIEWS = ['Chase', 'Far chase', 'Bonnet', 'Cockpit']
 
-export function prepareCar(gl) {
+// Porsche 911 GT3 R: parts are found by their node names (WHEEL_xx, DISC_xx, SUSP_xx, STEER_HR)
+function preparePorsche(gl) {
+  const root = new T.Group, body = new T.Group, brakes = [], wheels = [], steering = new T.Group
+  root.name = 'Porsche 911 GT3 R'; body.name = 'Sprung chassis'; root.add(body)
+  // the published file is authored at 1/100 scale (4.8 cm long): bring it to metres
+  const model = gl.scene; model.scale.setScalar(100); model.updateMatrixWorld(true)
+  const centre = name => new T.Box3().setFromObject(model.getObjectByName(name)).getCenter(V())
+  const lf = centre('GEO_TIRE_LF'), rf = centre('GEO_TIRE_RF'), lr = centre('GEO_TIRE_LR')
+  // orient: front axle towards +z, left side towards +x, tyres on the ground
+  const fwd = lf.clone().sub(lr), yaw = Math.atan2(fwd.x, fwd.z), frame = new T.Group
+  frame.rotation.y = -yaw; frame.add(model); frame.updateMatrixWorld(true)
+  const box = new T.Box3().setFromObject(model.getObjectByName('GEO_TIRE_LF'))
+  const rad = (box.max.y - box.min.y) / 2
+  const flip = new T.Vector3().copy(lf).applyAxisAngle(V(0, 1, 0), -yaw).x < new T.Vector3().copy(rf).applyAxisAngle(V(0, 1, 0), -yaw).x ? 1 : -1
+  if (flip < 0) frame.scale.x = -1
+  frame.updateMatrixWorld(true)
+  const c = n => new T.Box3().setFromObject(model.getObjectByName(n)).getCenter(V())
+  const front = c('GEO_TIRE_LF').z, rear = c('GEO_TIRE_LR').z, wb = front - rear
+  // put the axles where the physics has them (weight 44 % front: CG 1.53 m behind the front axle)
+  frame.position.set(-(c('GEO_TIRE_LF').x + c('GEO_TIRE_RF').x) / 2, -box.min.y, 1.53 * wb / 2.73 - front)
+  frame.updateMatrixWorld(true)
+  const parts = []; model.traverse(o => { if (o.isMesh) parts.push(o) })
+  const hubs = new Map()
+  for (const o of parts) {
+    let n = o, tag = null
+    while (n && !tag) { const m = /^(WHEEL|DISC|SUSP)_(LF|RF|LR|RR)$/.exec(n.name) || (n.name === 'STEER_HR' ? ['', 'STEER'] : null); if (m) tag = m; n = n.parent }
+    if (tag && tag[1] !== 'STEER') {
+      const corner = tag[2], key = corner
+      if (!hubs.has(key)) {
+        const centre = c('GEO_TIRE_' + corner), hub = new T.Group, spin = new T.Group
+        hub.name = corner; hub.position.copy(centre); hub.add(spin); root.add(hub)
+        hubs.set(key, {hub, spin, front: corner[1] === 'F', left: corner[0] === 'L', y0: centre.y})
+      }
+      const {hub, spin} = hubs.get(key)
+      ;(tag[1] === 'SUSP' ? hub : spin).attach(o)
+    } else if (tag) steering.attach(o)
+    else body.attach(o)
+    if (/Carpaint/.test(o.material.name)) { o.material.roughness = .3; o.material.metalness = .3 }
+    if (/SUB8|ST_REAR/.test(o.name) && /Emissive_Light_Rear/.test(o.material.name)) {
+      const lamp = o.material.clone(); lamp.emissive.set(0xff0810); lamp.emissiveMap = lamp.emissiveMap || lamp.map; o.material = lamp; brakes.push(lamp)
+    }
+    o.castShadow = !o.material.transparent; o.receiveShadow = false
+  }
+  const pivot = new T.Box3().setFromObject(steering).getCenter(V())
+  steering.position.copy(pivot); for (const o of steering.children) o.position.sub(pivot)
+  body.add(steering); wheels.push(...hubs.values())
+  return {root, body, brakes, wheels, steering, radius: rad}
+}
+
+export function prepareCar(gl, id = 'temerario') {
+  if (id === 'gt3r') return preparePorsche(gl)
   const root = new T.Group, body = new T.Group, brakes = [], wheels = [], steering = new T.Group, parts = []
   root.name = 'Temerario GT3'; body.name = 'Sprung chassis'; root.add(body)
   gl.scene.updateMatrixWorld(true)
@@ -42,7 +93,7 @@ export function prepareCar(gl) {
       if (!hubs.has(key)) {
         const hub = new T.Group, spin = new T.Group
         hub.name = key; hub.position.set(left ? .85 : -.855, .35, front ? 1.43 : -1.30)
-        hub.add(spin); root.add(hub); hubs.set(key, {hub, spin, front, left})
+        hub.add(spin); root.add(hub); hubs.set(key, {hub, spin, front, left, y0: .35})
       }
       const {hub, spin} = hubs.get(key)
       ;(o.material.name.includes('pinze') ? hub : spin).attach(o)
@@ -59,7 +110,7 @@ export function prepareCar(gl) {
   const pivot = new T.Box3().setFromObject(steering).getCenter(V())
   steering.position.copy(pivot); for (const o of steering.children) o.position.sub(pivot)
   body.add(steering); wheels.push(...hubs.values())
-  return {root, body, brakes, wheels, steering}
+  return {root, body, brakes, wheels, steering, radius: .35}
 }
 
 function skyMaterial() {
@@ -85,7 +136,7 @@ function skyMaterial() {
     }`})
 }
 
-export async function build(canvas, onProgress) {
+export async function build(canvas, onProgress, startCar = 'temerario') {
   const renderer = new T.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'})
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12
@@ -102,16 +153,27 @@ export async function build(canvas, onProgress) {
   const tex = makeTextures(renderer)
 
   // ---------------------------------------------------------------- car
-  const gl = await loadCar(onProgress)
-  const {root, body, brakes, wheels, steering} = prepareCar(gl); s.add(root)
+  let root, body, brakes, wheels, steering, ghost, carId = null
+  const rigs = new Map()
   const shadowTex = new T.CanvasTexture((() => { const k = document.createElement('canvas'); k.width = k.height = 128; const g = k.getContext('2d'), a = g.createRadialGradient(64, 64, 0, 64, 64, 64); a.addColorStop(0, '#000e'); a.addColorStop(.7, '#0008'); a.addColorStop(1, '#0000'); g.fillStyle = a; g.fillRect(0, 0, 128, 128); return k })())
   const patch = new T.Mesh(new T.PlaneGeometry(3.2, 6), new T.MeshBasicMaterial({map: shadowTex, depthWrite: false, transparent: true}))
-  patch.rotation.x = -Math.PI / 2; patch.position.y = .045; patch.name = 'shadow patch'; root.add(patch)
+  patch.rotation.x = -Math.PI / 2; patch.position.y = .045; patch.name = 'shadow patch'
 
   // ghost of the best lap: same model, translucent single material
   const ghostMat = new T.MeshBasicMaterial({color: 0x9fe8ff, transparent: true, opacity: .2, depthWrite: false, blending: T.AdditiveBlending})
-  const ghost = root.clone(true); ghost.getObjectByName('shadow patch')?.removeFromParent(); ghost.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false } })
-  ghost.visible = false; s.add(ghost)
+  // swap the driven car: each model is loaded once and kept, with its own ghost
+  async function setCar(id, progress = onProgress) {
+    if (id === carId) return
+    if (!rigs.has(id)) {
+      const gl = await loadCar(CARS[id].model, progress), rig = prepareCar(gl, id)
+      const g = rig.root.clone(true); g.traverse(o => { if (o.isMesh) { o.material = ghostMat; o.castShadow = false } }); g.visible = false
+      rigs.set(id, {...rig, ghost: g})
+    }
+    if (root) { s.remove(root, ghost) }
+    carId = id; ({root, body, brakes, wheels, steering, ghost} = rigs.get(id))
+    root.add(patch); s.add(root, ghost)
+  }
+  await setCar(startCar)
 
   // ---------------------------------------------------------------- skidmarks (ring buffer of quads)
   const MAXQ = 4000, skPos = new Float32Array(MAXQ * 4 * 3), skCol = new Float32Array(MAXQ * 4 * 4), skIdx = []
@@ -213,6 +275,7 @@ export async function build(canvas, onProgress) {
   const ahead = V(), target = V(), up = V(0, 1, 0), camPos = V(), lastRoot = V(), look = V()
   let last = performance.now(), fov = 58, shake = 0, screenClock = 0, lastHits = 0
   const hubWorld = V(), dirV = V()
+  let camYaw = null
   function frame(p, view, preview = false, ghostPose = null, info = null) {
     const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now
     const {x, y, h} = p, z = level(x, y), grade = slope(x, y, h), bank = slope(x, y, h + Math.PI / 2)
@@ -224,7 +287,7 @@ export async function build(canvas, onProgress) {
     body.position.y = (fl + fr + rl + rr) / 4 - .000009 * p.u * p.u
     for (const wheel of wheels) {
       const k = (wheel.front ? 0 : 2) + (wheel.left ? 0 : 1)
-      wheel.hub.position.y = .35 + p.corners[k].wheel
+      wheel.hub.position.y = wheel.y0 + p.corners[k].wheel
       wheel.hub.rotation.y = wheel.front ? -p.steer : 0; wheel.spin.rotation.x = p.spin % (Math.PI * 2)
     }
     steering.rotation.z = -p.steer * 10
@@ -286,7 +349,15 @@ export async function build(canvas, onProgress) {
     }
 
     // camera
-    let dir = h - (view >= 2 ? 0 : clamp(p.r * .05 + Math.atan2(p.v, Math.max(8, p.u)) * .18, -.12, .12))
+    // chase views aim along the direction of travel and swing after it on a soft spring, so the car is
+    // seen to rotate on turn-in and to hang its tail out in a slide instead of the world spinning around it
+    let dir = h
+    if (view < 2 && !preview) {
+      const travel = h - (p.u > 3 ? clamp(Math.atan2(p.v, p.u), -.6, .6) : 0)
+      if (camYaw === null || Math.abs(Math.atan2(Math.sin(travel - camYaw), Math.cos(travel - camYaw))) > 1.2) camYaw = travel
+      camYaw += Math.atan2(Math.sin(travel - camYaw), Math.cos(travel - camYaw)) * (1 - Math.exp(-dt * 3.2))
+      dir = camYaw
+    } else camYaw = null
     ahead.set(Math.sin(dir), 0, -Math.cos(dir))
     const far = view === 1, inside = view >= 2
     const dist = view === 3 ? -.21 : view === 2 ? -1.35 : far ? 8.8 : 5.9
@@ -320,5 +391,5 @@ export async function build(canvas, onProgress) {
   }
   function flash(color) { world?.lights.forEach(l => { l.material.color.set(color); }); setTimeout(() => world?.lights.forEach(l => l.material.color.set(0x3a0a0a)), 3000) }
   setQuality('high')
-  return {frame, loadTrack, setQuality, flash, renderer, camera: c, scene: s, get world() { return world }}
+  return {frame, loadTrack, setQuality, flash, setCar, renderer, camera: c, scene: s, get world() { return world }}
 }

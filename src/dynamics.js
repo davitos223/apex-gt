@@ -1,12 +1,21 @@
-// Nominal dry GT3 setup. Ratios and tyre response are game calibration values.
+// Nominal dry GT3 setups. Ratios and tyre response are game calibration values; both cars are
+// balanced to the same power at the wheels, like a BoP table.
 export const radius = 0.34
 const finalDrive = 3.65
-const ratios = [0, 3.05, 2.26, 1.80, 1.50, 1.24, .96]
 export const reverseRatio = 2.9
-export const redline = 8000
+export const CARS = {
+  temerario: {name: 'Lamborghini Temerario GT3', short: 'Temerario', model: 'car.glb', sound: 'gt3', idle: 1300, redline: 8000,
+    ratios: [0, 3.05, 2.26, 1.80, 1.50, 1.24, .96], torque: [[1300,270],[2600,405],[4200,560],[5500,565],[6800,555],[7500,511],[8000,455]],
+    front: .465, aeroFront: .43, frontStiff: 135000, rearStiff: 235000, blurb: 'Twin-turbo V8 behind the driver. Big mid-range torque, neutral balance.'},
+  gt3r: {name: 'Porsche 911 GT3 R (992)', short: '911 GT3 R', model: 'gt3r.glb', sound: 'gt3r', idle: 1500, redline: 9400,
+    ratios: [0, 3.58, 2.66, 2.12, 1.76, 1.46, 1.13], torque: [[1500,235],[3000,320],[4500,400],[6000,455],[7000,470],[8000,465],[9000,425],[9400,395]],
+    front: .44, aeroFront: .42, frontStiff: 128000, rearStiff: 250000, blurb: 'Naturally aspirated flat-six hung out the back. Revs to 9,400, huge traction, light nose.'},
+}
+export let car = CARS.temerario, redline = car.redline, ratios = car.ratios
+export function setCar(id) { car = CARS[id] || CARS.temerario; redline = car.redline; ratios = car.ratios; return car }
 export const shaftRPM = (speed, gear) => Math.abs(speed) * (gear < 0 ? reverseRatio : ratios[gear]) * finalDrive * 60 / (2 * Math.PI * radius)
-const torqueCurve = [[1300,270],[2600,405],[4200,560],[5500,565],[6800,555],[7500,511],[8000,455]]
 export function tractiveForce(rpm, gear) {
+  const torqueCurve = car.torque
   let i = 1
   while (i < torqueCurve.length - 1 && rpm > torqueCurve[i][0]) i++
   const [lo, a] = torqueCurve[i-1], [hi, b] = torqueCurve[i]

@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "compress-model": "gltf-transform resize car-original.glb car-tmp.glb --width 2048 --height 2048 --pattern \"^(?!Ext_Body$).*\" && gltf-transform webp car-tmp.glb car-tmp.glb --quality 82 && gltf-transform meshopt car-tmp.glb public/car.glb --level high",
+    "porsche-model": "node tools/porsche-model.mjs && gltf-transform resize porsche-src/p1.glb porsche-src/p2.glb --width 2048 --height 2048 && gltf-transform webp porsche-src/p2.glb porsche-src/p3.glb --quality 82 && gltf-transform meshopt porsche-src/p3.glb public/gt3r.glb --level high",
     "track-data": "node tools/export-track.mjs ridgeway",
     "build-props": "node tools/export-track.mjs ridgeway && blender --background --factory-startup --python tools/blender/build_ridgeway.py && gltf-transform meshopt public/ridgeway-props.glb public/ridgeway-props.glb --level high",
     "sim": "node tools/sim-test.mjs",

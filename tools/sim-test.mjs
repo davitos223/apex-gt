@@ -4,6 +4,7 @@ import * as H from '../src/handling.js'
 import {TRACKS} from '../src/tracks.js'
 const dt = 1 / 120
 const only = process.argv[2]
+if (process.argv[3]) H.setCar(process.argv[3])   // node tools/sim-test.mjs ridgeway gt3r
 
 function lap(settings, pace = 1) {
   const fs = H.flyingStart()
