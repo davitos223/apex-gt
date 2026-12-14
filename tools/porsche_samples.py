@@ -30,8 +30,19 @@ def pick(target, rising=True, length=.9):
             if best is None or score > best[0]: best = (score, n, t[i, 0])
     return best
 
+def verify(z, target):
+    # the engine cycle (two revolutions) repeats every 120/rpm s: find which candidate rpm the loop
+    # really repeats at, then refine it. Harmonic trackers can lock 1.5x off on a flat-six.
+    F = np.fft.rfft(z - z.mean(), 2 * len(z)); ac = np.fft.irfft(F * np.conj(F))[:len(z)]; ac /= ac[0]
+    def score(rpm): i = r * 120 / rpm; return ac[int(i * .97):int(i * 1.03) + 1].max()
+    best = max([target * k for k in (2 / 3, 1, 1.5)], key=score)
+    lags = np.arange(int(r * 120 / best * .97), int(r * 120 / best * 1.03) + 1)
+    return r * 120 / lags[np.argmax(ac[lags])]
+
 def build(name, target, rising=True, length=.9):
-    sc, n, t0 = pick(target, rising, length); x = rec[n]
+    got = pick(target, rising, length)
+    if got is None: print(name, 'no clean stretch near', target); return None
+    sc, n, t0 = got; x = rec[n]
     x = s.sosfilt(s.butter(3, 45, 'highpass', fs=r, output='sos'), x)
     a, b = int(t0 * r), int((t0 + length) * r)
     times = np.arange(a, b, 640); fit = []; ref = target
@@ -51,11 +62,19 @@ def build(name, target, rising=True, length=.9):
     j = best[1]; u = np.linspace(0, np.pi / 2, n_x)
     z = y[:j].copy(); z[:n_x] = y[j:j + n_x] * np.cos(u) + y[:n_x] * np.sin(u)
     z = np.tanh(z * .3 / np.std(z))   # tame the clipped mastering a little and level the bank
+    true = verify(z, target)
     w.write(out / f'{name}.wav', r, (z * 30000).astype('int16'))
+    print(f'{name}: measured {true:.0f} rpm', end='  ')
+    return true
     print(f'{name:6} {target:5} rpm  from {n} {t0:7.1f}s  {"on" if rising else "off"} throttle  pitch {fit.min():.0f}-{fit.max():.0f}  loop {len(z)/r:.2f}s match {best[0]:.2f}')
 
-for name, rpm in [('low', 3800), ('mid', 5200), ('high', 6600), ('top', 7900), ('limit', 8700)]: build(name, rpm)
-build('lift', 6000, rising=False)
+import json
+bank = {}
+for k, rpm in enumerate(range(2400, 9400, 500)):
+    v = build('s%d' % k, rpm)
+    if v: bank['s%d' % k] = round(v)
+bank['lift'] = round(build('lift', 6000, rising=False))
+json.dump(bank, open(out / 'bank.json', 'w')); print(bank)
 # upshift: biggest one-frame rpm drop from high revs in the cleaner recording
 t = trk['spa']; d = np.diff(t[:, 1]); i = int(np.argmin(np.where(t[:-1, 1] > 7000, d, 0)))
 x = rec['spa']; a = int((t[i, 0] - .05) * r); y = x[a:a + int(.3 * r)].copy(); m = int(.03 * r)

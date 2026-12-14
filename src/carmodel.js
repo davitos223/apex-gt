@@ -1,5 +1,5 @@
 // Shared loader for the car models (meshopt geometry + WebP textures).
-export const MODEL_VERSION="2026-12-14b"
+export const MODEL_VERSION="2026-12-14c"
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js'
 export async function loadCar(file='car.glb',onProgress){

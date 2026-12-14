@@ -40,8 +40,6 @@ function preparePorsche(gl) {
   frame.rotation.y = -yaw; frame.add(model); frame.updateMatrixWorld(true)
   const box = new T.Box3().setFromObject(model.getObjectByName('GEO_TIRE_LF'))
   const rad = (box.max.y - box.min.y) / 2
-  const flip = new T.Vector3().copy(lf).applyAxisAngle(V(0, 1, 0), -yaw).x < new T.Vector3().copy(rf).applyAxisAngle(V(0, 1, 0), -yaw).x ? 1 : -1
-  if (flip < 0) frame.scale.x = -1
   frame.updateMatrixWorld(true)
   const c = n => new T.Box3().setFromObject(model.getObjectByName(n)).getCenter(V())
   const front = c('GEO_TIRE_LF').z, rear = c('GEO_TIRE_LR').z, wb = front - rear
@@ -58,7 +56,7 @@ function preparePorsche(gl) {
       if (!hubs.has(key)) {
         const centre = c('GEO_TIRE_' + corner), hub = new T.Group, spin = new T.Group
         hub.name = corner; hub.position.copy(centre); hub.add(spin); root.add(hub)
-        hubs.set(key, {hub, spin, front: corner[1] === 'F', left: corner[0] === 'L', y0: centre.y})
+        hubs.set(key, {hub, spin, front: corner[1] === 'F', left: centre.x > 0, y0: centre.y})
       }
       const {hub, spin} = hubs.get(key)
       ;(tag[1] === 'SUSP' ? hub : spin).attach(o)
@@ -73,7 +71,10 @@ function preparePorsche(gl) {
   const pivot = new T.Box3().setFromObject(steering).getCenter(V())
   steering.position.copy(pivot); for (const o of steering.children) o.position.sub(pivot)
   body.add(steering); wheels.push(...hubs.values())
-  return {root, body, brakes, wheels, steering, radius: rad}
+  // driver's eye: above the seat cushion, a little behind the steering wheel
+  const seat = new T.Box3(); body.traverse(o => { if (o.isMesh && /ALCANTARA/.test(o.material.name)) seat.expandByObject(o) })
+  const eye = seat.isEmpty() ? null : V((seat.min.x + seat.max.x) / 2, seat.min.y + .78, pivot.z - .55)
+  return {root, body, brakes, wheels, steering, radius: rad, eye}
 }
 
 export function prepareCar(gl, id = 'temerario') {
@@ -153,7 +154,7 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
   const tex = makeTextures(renderer)
 
   // ---------------------------------------------------------------- car
-  let root, body, brakes, wheels, steering, ghost, carId = null
+  let root, body, brakes, wheels, steering, ghost, rigEye = null, carId = null
   const rigs = new Map()
   const shadowTex = new T.CanvasTexture((() => { const k = document.createElement('canvas'); k.width = k.height = 128; const g = k.getContext('2d'), a = g.createRadialGradient(64, 64, 0, 64, 64, 64); a.addColorStop(0, '#000e'); a.addColorStop(.7, '#0008'); a.addColorStop(1, '#0000'); g.fillStyle = a; g.fillRect(0, 0, 128, 128); return k })())
   const patch = new T.Mesh(new T.PlaneGeometry(3.2, 6), new T.MeshBasicMaterial({map: shadowTex, depthWrite: false, transparent: true}))
@@ -170,7 +171,7 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
       rigs.set(id, {...rig, ghost: g})
     }
     if (root) { s.remove(root, ghost) }
-    carId = id; ({root, body, brakes, wheels, steering, ghost} = rigs.get(id))
+    carId = id; ({root, body, brakes, wheels, steering, ghost, eye: rigEye} = rigs.get(id))
     root.add(patch); s.add(root, ghost)
   }
   await setCar(startCar)
@@ -363,7 +364,8 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     const dist = view === 3 ? -.21 : view === 2 ? -1.35 : far ? 8.8 : 5.9
     target.copy(root.position).addScaledVector(ahead, -dist)
     target.y = level(target.x, -target.z) + (view === 3 ? .99 : view === 2 ? 1.1 : far ? 3.0 : 2.15) + (inside ? body.position.y * .25 : 0)
-    if (view === 3) { target.x -= .35 * Math.cos(h); target.z -= .35 * Math.sin(h) }
+    if (view === 3 && rigEye) { target.copy(rigEye).applyMatrix4(root.matrixWorld) }
+    else if (view === 3) { target.x -= .35 * Math.cos(h); target.z -= .35 * Math.sin(h) }
     if (inside || preview) camPos.copy(target)
     else {
       // carry the camera with the car, then ease it onto the ideal spot: a touch of lag
