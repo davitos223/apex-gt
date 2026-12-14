@@ -121,11 +121,21 @@ function heightField(roadZ) {
   }
   for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
     const x = x0 + gx * cell, y = y0 + gy * cell
-    let best = 1e9, bz = 0
+    let best = 1e9, bz = 0, bi = -1
     const cx = Math.floor(x / B), cy = Math.floor(y / B)
     for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) {
       const list = hash.get((cx + a) + ',' + (cy + b)); if (!list) continue
-      for (const i of list) { const d = (road[i].x - x) ** 2 + (road[i].y - y) ** 2; if (d < best) { best = d; bz = zs[i] } }
+      for (const i of list) { const d = (road[i].x - x) ** 2 + (road[i].y - y) ** 2; if (d < best) { best = d; bi = i } }
+    }
+    if (bi >= 0) {
+      // project onto the neighbouring segments and interpolate, instead of snapping to the nearest
+      // 2 m sample: snapping left steps in the surface that the car (and chase camera) felt as bumps
+      bz = zs[bi]
+      for (const j of [bi, (bi - 1 + N) % N]) {
+        const A = road[j], Bp = road[(j + 1) % N], ex = Bp.x - A.x, ey = Bp.y - A.y, L = ex * ex + ey * ey
+        const t = ((x - A.x) * ex + (y - A.y) * ey) / L
+        if (t >= 0 && t <= 1) { const px = A.x + ex * t - x, py = A.y + ey * t - y; best = Math.min(best, px * px + py * py); bz = zs[j] + (zs[(j + 1) % N] - zs[j]) * t; break }
+      }
     }
     const d = Math.sqrt(best)
     // inverse-distance landscape through the track heights, plus gentle undulation away from the road

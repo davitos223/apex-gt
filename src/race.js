@@ -129,6 +129,8 @@ function roadView() {
 }
 
 // ---------------------------------------------------------------- session state
+// pose before the last physics step: frames are drawn between steps so the car moves evenly at any refresh rate
+const prevPose = {x: 0, y: 0, h: 0}
 let car, view = 0, active = false, muted = false, last = 0, acc = 0, message = '', hold = 0, messageClass = ''
 let engine = null, loading = false, ready = false
 let best = null, board = [], cur = null, ghostRec = [], sectorBest = [], lastSplits = []
@@ -423,6 +425,7 @@ function draw(now) {
     const set = settings()
     while (acc >= 1 / 120) {
       const lapBefore = car.lap
+      prevPose.x = car.x; prevPose.y = car.y; prevPose.h = car.h
       tick(car, input, 1 / 120, finish, set); acc -= 1 / 120
       if (car.lap !== lapBefore) newLapRecording()
       if (car.lap && cur[car.i] < 0) cur[car.i] = car.clock
@@ -443,7 +446,12 @@ function draw(now) {
   if (car) {
     if (engine && !loading) {
       g.clearRect(0, 0, W, Hh)
-      try { engine.frame(car, view, !started, ghostPose, {time: time(car.clock), sub: car.lap ? `LAP ${car.lap}${best ? ' · BEST ' + time(best.time) : ''}` : 'OUT LAP'}) } catch (e) { fallback(e) }
+      let shown = car
+      if (active && Math.hypot(car.x - prevPose.x, car.y - prevPose.y) < 3) {
+        const a = clamp(acc * 120, 0, 1)
+        shown = Object.create(car); shown.x = prevPose.x + (car.x - prevPose.x) * a; shown.y = prevPose.y + (car.y - prevPose.y) * a; shown.h = prevPose.h + wrap(car.h - prevPose.h) * a
+      }
+      try { engine.frame(shown, view, !started, ghostPose, {time: time(car.clock), sub: car.lap ? `LAP ${car.lap}${best ? ' · BEST ' + time(best.time) : ''}` : 'OUT LAP'}) } catch (e) { fallback(e) }
     } else if (!engine) roadView()
     if (active) map()
   }

@@ -276,7 +276,7 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
   const ahead = V(), target = V(), up = V(0, 1, 0), camPos = V(), lastRoot = V(), look = V()
   let last = performance.now(), fov = 58, shake = 0, screenClock = 0, lastHits = 0
   const hubWorld = V(), dirV = V()
-  let camYaw = null
+  let camYaw = null, camGrade = null, camHeight = null
   function frame(p, view, preview = false, ghostPose = null, info = null) {
     const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now
     const {x, y, h} = p, z = level(x, y), grade = slope(x, y, h), bank = slope(x, y, h + Math.PI / 2)
@@ -376,7 +376,11 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     }
     lastRoot.copy(root.position)
     c.position.copy(camPos)
-    look.copy(c.position).addScaledVector(ahead, 25); look.y += grade * 25 - (inside ? 1.12 : far ? 4.6 : 3.7) + p.ax * .008
+    // gradient and camera height are low-passed: the raw terrain slope jitters, and 25 m of lever arm
+    // turned that into camera shake
+    camGrade = camGrade === null || inside ? grade : camGrade + (grade - camGrade) * (1 - Math.exp(-dt * 4))
+    if (!inside && !preview) { camHeight = camHeight === null ? c.position.y : camHeight + (c.position.y - camHeight) * (1 - Math.exp(-dt * 6)); c.position.y = camHeight } else camHeight = null
+    look.copy(c.position).addScaledVector(ahead, 25); look.y += camGrade * 25 - (inside ? 1.12 : far ? 4.6 : 3.7) + p.ax * .008
     if (preview) {
       const turn = now * .00013
       c.position.copy(root.position).add(V(5.15 * Math.sin(turn), 1.46, 5.15 * Math.cos(turn)))
