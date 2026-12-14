@@ -264,7 +264,19 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const geo = Math.min(.52, .045 + 205 / (u * u + 150))
   const blend = clamp((u - 6) / 10, 0, 1), travel = clamp(Math.atan2(v, Math.max(u, 5)), -.35, .35) * (settings.assist ? .9 : .7)
   const peak = (p.alphaPeak || .1) * (settings.assist ? 1.05 : 1.3)
-  const target = clamp(blend * (travel + peak * input.steer) + (1 - blend) * geo * input.steer, -.52, .52)
+  // Input ramp, like keyboard steering in sims: the request moves at a speed-dependent rate, so a
+  // tap at 200 km/h is a small correction and full lock needs a held key. Returning to centre is
+  // twice as quick. Analogue wheels/pads move slower than this and pass straight through.
+  const rate = (2 + 12 / (1 + sp / 8)) * dt * (Math.abs(input.steer) < Math.abs(p.steerIn || 0) || input.steer * (p.steerIn || 0) < 0 ? 2 : 1)
+  p.steerIn = (p.steerIn || 0) + clamp(input.steer - (p.steerIn || 0), -rate, rate)
+  // Stability (steering assist only): if the car is yawing faster than its grip can sustain at this
+  // speed, ease off the steering request in that direction until the rear catches up
+  let ask = p.steerIn
+  if (settings.assist && u > 12) {
+    const over = Math.abs(r) / (lateralLimit(u) / u) - 1
+    if (over > 0 && Math.sign(ask) === Math.sign(r)) ask *= clamp(1 - over * 4, 0, 1)
+  }
+  const target = clamp(blend * (travel + peak * ask) + (1 - blend) * geo * ask, -.52, .52)
   p.steer = follow(p.steer, target, input.steer === 0 || target * p.steer < 0 ? 13 : 6.5)
 
   if (p.gear === -1) { reverseTick(p, dt); track3(p, dt, finish); return }
