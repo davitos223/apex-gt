@@ -13,7 +13,7 @@ const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25, 0, 0
 // Tyre lateral force: Pacejka magic formula. Rises linearly with slip angle, peaks around 7-9 degrees,
 // then falls away gently, so overdriving the front scrubs speed and the rear lets go progressively.
 const PAC_C = 1.45, PAC_E = .12
-const GRIP_F = 1.09, GRIP_R = 1.11   // the rear used to carry 6% more grip, which locked in understeer
+const GRIP_F = 1.145, GRIP_R = 1.165   // the rear used to carry 6% more grip, which locked in understeer
 const magic = (alpha, Fz, stiffness) => {
   const B = stiffness / (PAC_C * Fz), x = B * alpha
   return Fz * Math.sin(PAC_C * Math.atan(x - PAC_E * (x - Math.atan(x))))
@@ -246,7 +246,7 @@ function findCorners() {
 }
 
 // Rear wing: downforce and drag coefficients (N per (m/s)^2). More wing, more grip, lower top speed.
-export const AERO = {low: {down: 2.5, drag: .54}, medium: {down: 3.3, drag: .64}, high: {down: 4.2, drag: .78}}
+export const AERO = {low: {down: 2.63, drag: .54}, medium: {down: 3.47, drag: .64}, high: {down: 4.41, drag: .78}}
 let aero = AERO.medium
 export function setAero(key) { aero = AERO[key] || AERO.medium; if (track) buildProfile() }
 export const aeroLevel = () => aero
@@ -255,8 +255,8 @@ export function setCar(id) { const c = pickCar(id); if (track) buildProfile(); r
 export const currentCar = () => CAR
 
 // Car capability used by the advisor and flying starts (measured from this model).
-export const lateralLimit = v => 12 + aero.down * .00075 * v * v
-export const brakeLimit = v => 10 + aero.down * .0005 * v * v
+export const lateralLimit = v => 12.6 + aero.down * .00075 * v * v
+export const brakeLimit = v => 10.5 + aero.down * .0005 * v * v
 
 function buildProfile() {
   const cap = new Float32Array(N)
