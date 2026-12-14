@@ -18,7 +18,7 @@ for(let [k,name] of Object.entries({lights:'Headlights & tail lights',dims:'Dime
 async function start(){
 const gpu=canvas.getContext("webgl2",{alpha:true,antialias:true}),r=gpu?new T.WebGLRenderer({canvas,context:gpu,alpha:true,antialias:true}):software(canvas),s=new T.Scene,c=new T.PerspectiveCamera(32,1,.025,100),ctrl=new OrbitControls(c,canvas)
 ctrl.enableZoom=false;ctrl.enablePan=false;ctrl.maxPolarAngle=Math.PI*.94
-r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.05
+r.toneMapping=T.NeutralToneMapping;r.toneMappingExposure=1.05
 if(gpu)s.environment=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture
 let light=new T.DirectionalLight(0xfffaff,2);light.position.set(-4,7,3);s.add(light)
 let gl=await loadCar(f=>{load.textContent=f<1?'Loading model · '+Math.round(f*100)+'%':'Preparing materials…'})

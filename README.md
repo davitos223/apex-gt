@@ -1,6 +1,6 @@
 # APEX GT
 
-A browser time-trial game with two GT3 cars: the Lamborghini Temerario GT3 and the Porsche 911 GT3 R (992). Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Chase your ghost, beat your sectors and climb your own leaderboard.
+A browser time-trial game with three GT3 cars: the Lamborghini Temerario GT3, the Porsche 911 GT3 R (992) and the Ferrari 296 GT3. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Chase your ghost, beat your sectors and climb your own leaderboard.
 
 **[Play APEX GT in your browser](https://davitos223.github.io/apex-gt/)** · [Car viewer](https://davitos223.github.io/apex-gt/lab.html)
 
@@ -43,6 +43,7 @@ Gamepads use the standard layout. Wheels and pedals can be bound in **Settings �
 | --- | --- | --- |
 | Lamborghini Temerario GT3 | Twin-turbo V8, 8,000 rpm | Big mid-range torque, neutral balance |
 | Porsche 911 GT3 R (992) | Flat-six, 9,400 rpm | Rear weight bias: strong traction, light nose |
+| Ferrari 296 GT3 | Twin-turbo 120° V6 | Mid-engine, short wheelbase: sharp turn-in, strong on the brakes |
 
 Both are balanced to the same power at the wheels. Pick the car in the menu; best laps and ghosts are kept per car.
 
@@ -83,6 +84,8 @@ The car model is compressed with meshopt and WebP (36 MB → 9 MB). Run `npm run
 ## Asset permissions
 
 Porsche 911 GT3 R model: [MattDoesBlender on Sketchfab](https://sketchfab.com/3d-models/porsche-992-gt3-r-03ea07f7972648aa9350853b2a1a942a), CC BY-NC-SA 4.0 (non-commercial; derivatives under the same licence). Its engine sound is cut from onboard recordings supplied for this game (`tools/porsche_samples.py`). Rebuild the model with `npm run porsche-model` from the download unpacked in `porsche-src/`.
+
+Ferrari 296 GT3 model: downloaded from vecarz.com (licence not stated in the download). Rebuild it with `npm run ferrari-model` from the zip unpacked in `ferrari-src/zip/`.
 
 Traced circuit outlines come from [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT).
 

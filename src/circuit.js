@@ -6,6 +6,8 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js'
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js'
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js'
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js'
+import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js'
+import {GradeShader} from './grade.js'
 import {level, slope, clamp, track} from './handling.js'
 import {buildWorld, makeTextures} from './track.js'
 import {loadCar} from './carmodel.js'
@@ -14,25 +16,25 @@ import {CARS} from './dynamics.js'
 const V = (...x) => new T.Vector3(...x)
 
 export const CONDITIONS = {
-  day: {name: 'Clear day', sun: [-.55, .55, .35], sunColor: 0xfff1d6, sunI: 3.1, hemiSky: 0xcfe4ff, hemiGround: 0x6f6350, hemiI: 1.05, top: [.07, .27, .58], horizon: [.6, .78, .92], clouds: .32, cloudTint: [1, 1, 1], fog: 0xbcd2e2, fogD: .00055, exposure: 1.02, grassTint: 0xf2fff0, mountain: 0x7f98ab, wet: false, grip: 1},
-  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 3.2, hemiSky: 0xffd9b0, hemiGround: 0x5d4c3d, hemiI: .85, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe3bf9c, fogD: .0007, exposure: 1.0, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
-  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.9, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: .0012, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
-  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.7, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: .0016, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
+  day: {name: 'Clear day', sun: [-.55, .55, .35], sunColor: 0xfff1d6, sunI: 3.1, hemiSky: 0xcfe4ff, hemiGround: 0x6f6350, hemiI: 0.819, top: [.05, .24, .6], horizon: [.55, .75, .93], clouds: .32, cloudTint: [1, 1, 1], fog: 0xbcd2e2, fogD: 0.00034, exposure: 1.02, grassTint: 0xf2fff0, mountain: 0x7f98ab, wet: false, grip: 1},
+  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 3.2, hemiSky: 0xffd9b0, hemiGround: 0x5d4c3d, hemiI: 0.663, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe3bf9c, fogD: 0.00043, exposure: 1.0, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
+  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.482, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: 0.00074, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
+  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.326, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: 0.00099, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
 }
 export const QUALITY = {
   low: {pr: .75, shadow: 1024, post: false, shadows: true},
-  medium: {pr: 1, shadow: 2048, post: false, shadows: true},
-  high: {pr: 1.25, shadow: 2048, post: true, shadows: true},
-  ultra: {pr: 2, shadow: 4096, post: true, shadows: true},
+  medium: {pr: 1, shadow: 2048, post: true, shadows: true},
+  high: {pr: 1.25, shadow: 2048, post: true, bloom: true, shadows: true},
+  ultra: {pr: 2, shadow: 4096, post: true, bloom: true, shadows: true},
 }
 export const VIEWS = ['Chase', 'Far chase', 'Bonnet', 'Cockpit']
 
 // Porsche 911 GT3 R: parts are found by their node names (WHEEL_xx, DISC_xx, SUSP_xx, STEER_HR)
-function preparePorsche(gl) {
+function prepareNamed(gl, {name, scale = 1, share = .44, glass = null, brakeNode = /SUB8|ST_REAR/}) {
   const root = new T.Group, body = new T.Group, brakes = [], wheels = [], steering = new T.Group
-  root.name = 'Porsche 911 GT3 R'; body.name = 'Sprung chassis'; root.add(body)
+  root.name = name; body.name = 'Sprung chassis'; root.add(body)
   // the published file is authored at 1/100 scale (4.8 cm long): bring it to metres
-  const model = gl.scene; model.scale.setScalar(100); model.updateMatrixWorld(true)
+  const model = gl.scene; model.scale.setScalar(scale); model.updateMatrixWorld(true)
   const centre = name => new T.Box3().setFromObject(model.getObjectByName(name)).getCenter(V())
   const lf = centre('GEO_TIRE_LF'), rf = centre('GEO_TIRE_RF'), lr = centre('GEO_TIRE_LR')
   // orient: front axle towards +z, left side towards +x, tyres on the ground
@@ -43,8 +45,8 @@ function preparePorsche(gl) {
   frame.updateMatrixWorld(true)
   const c = n => new T.Box3().setFromObject(model.getObjectByName(n)).getCenter(V())
   const front = c('GEO_TIRE_LF').z, rear = c('GEO_TIRE_LR').z, wb = front - rear
-  // put the axles where the physics has them (weight 44 % front: CG 1.53 m behind the front axle)
-  frame.position.set(-(c('GEO_TIRE_LF').x + c('GEO_TIRE_RF').x) / 2, -box.min.y, 1.53 * wb / 2.73 - front)
+  // put the axles where the physics has them (CG a share of the wheelbase behind the front axle)
+  frame.position.set(-(c('GEO_TIRE_LF').x + c('GEO_TIRE_RF').x) / 2, -box.min.y, (1 - share) * wb - front)
   frame.updateMatrixWorld(true)
   const parts = []; model.traverse(o => { if (o.isMesh) parts.push(o) })
   const hubs = new Map()
@@ -63,7 +65,9 @@ function preparePorsche(gl) {
     } else if (tag) steering.attach(o)
     else body.attach(o)
     if (/Carpaint/.test(o.material.name)) { o.material.roughness = .3; o.material.metalness = .3 }
-    if (/SUB8|ST_REAR/.test(o.name) && /Emissive_Light_Rear/.test(o.material.name)) {
+    // glass whose faces point inwards (renders as a pale haze): an unlit dark tint instead
+    if (glass && glass.test(o.material.name)) o.material = new T.MeshBasicMaterial({color: 0x0a0c0e, transparent: true, opacity: .55, side: T.DoubleSide, depthWrite: false})
+    if (brakeNode.test(o.name) && /Emissive_Light_Rear/.test(o.material.name)) {
       const lamp = o.material.clone(); lamp.emissive.set(0xff0810); lamp.emissiveMap = lamp.emissiveMap || lamp.map; o.material = lamp; brakes.push(lamp)
     }
     o.castShadow = !o.material.transparent; o.receiveShadow = false
@@ -78,7 +82,9 @@ function preparePorsche(gl) {
 }
 
 export function prepareCar(gl, id = 'temerario') {
-  if (id === 'gt3r') return preparePorsche(gl)
+  // the Porsche is authored at 1/100 scale; the Ferrari in metres
+  if (id === 'gt3r') return prepareNamed(gl, {name: 'Porsche 911 GT3 R', scale: 100, share: .44})
+  if (id === 'f296') return prepareNamed(gl, {name: 'Ferrari 296 GT3', share: .45, glass: /^Window$/, brakeNode: /./})
   const root = new T.Group, body = new T.Group, brakes = [], wheels = [], steering = new T.Group, parts = []
   root.name = 'Temerario GT3'; body.name = 'Sprung chassis'; root.add(body)
   gl.scene.updateMatrixWorld(true)
@@ -140,7 +146,7 @@ function skyMaterial() {
 export async function build(canvas, onProgress, startCar = 'temerario') {
   const renderer = new T.WebGLRenderer({canvas, antialias: true, alpha: false, powerPreference: 'high-performance'})
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
-  renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12
+  renderer.toneMapping = T.NeutralToneMapping   // ACES greyed out and desaturated bright colours; renderer.toneMappingExposure = 1.12
   const s = new T.Scene, c = new T.PerspectiveCamera(58, 1, .075, 4000)
   const pm = new T.PMREMGenerator(renderer), room = new RoomEnvironment()
   s.environment = pm.fromScene(room, .04).texture; room.dispose(); pm.dispose(); s.environmentIntensity = .54
@@ -250,7 +256,8 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
   }
 
   // ---------------------------------------------------------------- post-processing & quality
-  let composer = null, bloom = null
+  // render -> bloom -> tone map -> grade (contrast, saturation, sharpen, vignette)
+  let composer = null, bloom = null, grade = null
   function setQuality(key) {
     quality = QUALITY[key] || QUALITY.high
     sun.shadow.mapSize.set(quality.shadow, quality.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null
@@ -261,13 +268,16 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
       composer.addPass(new RenderPass(s, c))
       bloom = new UnrealBloomPass(new T.Vector2(256, 256), .32, .5, .92); composer.addPass(bloom)
       composer.addPass(new OutputPass())
+      grade = new ShaderPass(GradeShader); composer.addPass(grade)
       resize()
     }
+    if (composer) bloom.enabled = !!quality.bloom
   }
   function resize() {
     const pr = Math.min(quality.pr, devicePixelRatio, 2600 / innerWidth)
     renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false)
     composer?.setPixelRatio(pr); composer?.setSize(innerWidth, innerHeight)
+    grade?.uniforms.texel.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr))
     c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix()
   }
   window.addEventListener('resize', resize)

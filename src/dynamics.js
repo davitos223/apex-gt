@@ -10,6 +10,9 @@ export const CARS = {
   gt3r: {name: 'Porsche 911 GT3 R (992)', short: '911 GT3 R', model: 'gt3r.glb', sound: 'gt3r', idle: 1500, redline: 9400,
     ratios: [0, 3.30, 2.28, 1.72, 1.51, 1.30, 1.16], torque: [[1500,235],[3000,320],[4500,400],[6000,455],[7000,470],[8000,465],[9000,425],[9400,395]],
     front: .44, aeroFront: .40, frontStiff: 158000, rearStiff: 250000, blurb: 'Naturally aspirated flat-six hung out the back. Revs to 9,400, huge traction, light nose.'},
+  f296: {name: 'Ferrari 296 GT3', short: '296 GT3', model: 'f296.glb', sound: 'gt3', idle: 1300, redline: 8000,
+    ratios: [0, 2.82, 2.09, 1.67, 1.40, 1.17, 1.00], torque: [[1300,270],[2600,410],[4000,560],[5500,570],[6800,555],[7500,515],[8000,460]],
+    front: .45, aeroFront: .40, frontStiff: 162000, rearStiff: 245000, blurb: 'Twin-turbo 120° V6 in the middle. Short wheelbase, sharp turn-in, strong on the brakes.'},
 }
 export let car = CARS.temerario, redline = car.redline, ratios = car.ratios
 export function setCar(id) { car = CARS[id] || CARS.temerario; redline = car.redline; ratios = car.ratios; return car }
