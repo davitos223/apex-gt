@@ -35,7 +35,7 @@ export function makeTextures(renderer) {
   const tarmac = canvasTexture(renderer, 1024, 1024, (g, w, h) => {
     const b = g.createImageData(w, h)
     for (let i = 0; i < w * h; i++) {
-      let a = 92 + (rand() - .5) * 34
+      let a = 74 + (rand() - .5) * 30
       if (rand() < .05) a += 26 * rand()
       if (rand() < .02) a -= 30 * rand()
       b.data[i * 4] = a; b.data[i * 4 + 1] = a + 1; b.data[i * 4 + 2] = a + 3; b.data[i * 4 + 3] = 255
@@ -300,16 +300,26 @@ export function buildWorld(scene, renderer, tex, cond) {
   const turf = tex.grass.clone(); turf.repeat.set(size / 14, size / 14); turf.needsUpdate = true
   mesh(hill, mat({map: turf, vertexColors: true}), 'Valley')
 
-  // distant mountain ring for the horizon
-  const ring = new T.CylinderGeometry(size * .62, size * .62, 1, 256, 1, true)
-  const rp = ring.attributes.position
-  for (let i = 0; i < rp.count; i++) {
-    const x = rp.getX(i), z = rp.getZ(i), a = Math.atan2(z, x), top = rp.getY(i) > 0
-    const h = 120 + 90 * Math.sin(a * 5 + 1) + 60 * Math.sin(a * 13 + 2) + 25 * Math.sin(a * 31)
-    rp.setY(i, top ? h : -40)
+  // two mountain rings for the horizon: forested foothills in front, taller blue ridges behind,
+  // each shaded from a dark base to a lighter crest (snow on the tallest far peaks)
+  const ridgeRing = (radius, base, amp, seedA, near) => {
+    const ring = new T.CylinderGeometry(radius, radius, 1, 384, 6, true)
+    const rp = ring.attributes.position, col = []
+    const tone = new T.Color(cond.mountain), foot = new T.Color(near ? 0x2f4433 : 0x4a5d6a).lerp(tone, near ? .25 : .45), snow = new T.Color(0xf2f5f7)
+    for (let i = 0; i < rp.count; i++) {
+      const x = rp.getX(i), z = rp.getZ(i), a = Math.atan2(z, x), f = rp.getY(i) + .5
+      const peak = base + amp * (.5 + .5 * Math.sin(a * 4 + seedA)) * (.55 + .3 * Math.sin(a * 11 + seedA * 2) + .15 * Math.sin(a * 37 + seedA))
+      rp.setY(i, -40 + (peak + 40) * f)
+      const c = foot.clone().lerp(tone.clone().multiplyScalar(near ? .8 : 1.12), Math.pow(f, 1.4))
+      if (!near && peak > base + amp * .55 && f > .86) c.lerp(snow, .75 * Math.min(1, (f - .86) / .1))
+      col.push(c.r, c.g, c.b)
+    }
+    ring.setAttribute('color', new T.Float32BufferAttribute(col, 3))
+    ring.translate(bounds.cx, 0, -bounds.cy)
+    const m = mesh(ring, new T.MeshBasicMaterial({vertexColors: true, side: T.BackSide, fog: true}), near ? 'Foothills' : 'Mountains', false); mats.push(m.material)
   }
-  ring.translate(bounds.cx, 0, -bounds.cy)
-  const mountains = mesh(ring, new T.MeshBasicMaterial({color: cond.mountain, side: T.BackSide, fog: true}), 'Mountains', false); mats.push(mountains.material)
+  ridgeRing(size * .62, 150, 260, 1, false)
+  ridgeRing(size * .5, 40, 110, 3.7, true)
 
   // ---------------------------------------------------------------- trees and bushes
   const trees = [], bushes = [], scenery = []

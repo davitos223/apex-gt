@@ -1,40 +1,87 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Temerario GT3 • Assembly lab</title><link rel=stylesheet href="./src/style.css">
-<canvas id=view></canvas><svg id=lead><path/></svg>
-<header><div><small><b>///</b> Lamborghini &nbsp; / &nbsp; Assembly lab</small><h1>TEMERARIO <b>GT3</b></h1><div id=stage>Loading</div></div>
-<nav><a style="align-self:center;padding:6px;font-weight:bold" href="drive.html">Drive ↗</a><button id=motor>Engine</button><button id=sound>Sound off</button><button id=photo>Photo</button><button id=full title="Fullscreen">⛶</button></nav></header>
-<section id=rail><label>Environment<select id=env></select></label><label>Rendering<select id=mode></select></label><button id=tools>Controls &nbsp; +</button><button id=parts>Parts &nbsp; +</button></section>
-<aside id=drawer hidden><button class=close>×</button><h2>Controls</h2>
-<label>Quality<select id=quality><option>High</option><option>Ultra</option><option>Eco</option></select></label>
-<label>Camera<select id=angle><option>Cinematic</option><option>Front</option><option>Profile</option><option>Rear</option><option>Overhead</option><option>Free</option></select></label>
-<label>Exposure<input id=ev type=range min=50 max=180 value=105></label>
-<label>Rear wing trim <output></output><input id=trim type=range min=-6 max=12 value=0></label>
-<label>Wheel speed <output></output><input id=speed type=range min=0 max=310 value=0></label>
-<label>Brake heat <output></output><input id=heat type=range min=0 max=100 value=0></label>
-<label>Suspension travel <output></output><input id=travel type=range min=-40 max=40 value=0></label>
-<label>Section cut <output></output><input id=cut type=range min=0 max=100 value=0></label>
-<div id=switches></div><h3>Custom paint</h3><input id=file type=file accept=".png,.jpg,.jpeg,.webp,.tga"><p>Use this model’s UV layout. iRacing paints may need remapping. Files stay on your device.</p><a download href="Ext_Body.png">Download 4K base texture</a> <button id=stock>Restore paint</button>
-<p>Motion, heat, airflow and pressure are illustrative. Dimensions are mesh bounds. Engine audio uses the supplied Temerario GT3 recordings.</p>
-<a href="https://sketchfab.com/3d-models/lamborghini-temerario-gt3-f2ef014ab11f4f33b27042a2abcde5f8" target=_blank>BMW'S Lost Proxy · 3D model</a> / <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><p>Interactive adaptation · Lighting, materials and assembly motion modified.</p></aside>
-<aside id=catalog hidden><button class=close>×</button><h2>Assembly index</h2><div id=entries></div></aside>
-<div id=info hidden><small></small><strong></strong><p></p><div id=actions><button id=solo>Isolate</button> <button id=release>Back to car</button></div></div>
-<div id=load>Loading original GLB…</div>
-<footer><div><button id=less aria-label="Zoom out">−</button> <button id=more aria-label="Zoom in">+</button> <button id=reset>Reset</button></div><label id=progress><small>Assembly <b id=percent>0%</b> <span>Exploded</span></small><input type=range id=slider min=0 max=1000 value=0 aria-label="Disassembly"></label><div id=help>Drag to orbit · Scroll to separate<br>Click a part to inspect</div></footer>
-<div id=photoBar hidden><button id=save>Save PNG</button> <button id=hide>Hide UI</button> <button id=exit>Exit photo</button></div>
-<aside id=dyno hidden>
-<button class=close aria-label="Close engine panel">×</button><h2>Engine lab</h2>
-<small>V8 simulator · 8,000 rpm</small>
-<div id=gauges><strong id=gear>N</strong><strong id=revs>0</strong><span id=road>0 km/h</span></div>
-<div id=tach><div></div></div>
-<div class=row><button id=ignition>Start engine</button><button id=auto>Auto</button></div>
-<div class=row><button id=lower>− Q</button><button id=neutral>N</button><button id=higher>+ E</button></div>
-<label>Throttle · W <output id=gasout>0%</output><input id=gas type=range value=0></label>
-<div class=row><button id=pedal>Hold to rev</button><button id=brake>Brake · S</button></div>
-<label>Volume<input id=gain type=range value=38></label>
-<div id=running>Start in neutral to blip the throttle. Select first gear to drive.</div>
-<label>Microphone<select id=mic><option value="camera">Auto · camera distance</option><option value="0">Exterior · exhaust</option><option value="1">Sebring · onboard</option></select></label>
-<p>Onboard blends in above 3,290 rpm. Idle and warm-up use the exterior recording. Gearing, boost and sample RPM are estimated.</p>
-<small>Original sound excerpts</small><div class=row><button id=sample-outside>Exterior</button><button id=sample-inside>Onboard</button></div><audio id=demo controls preload=none style="width:100%;height:34px;margin-bottom:10px"></audio>
-<button id=watch>Real GT3 recordings ↗</button>
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>APEX GT • Time trial</title>
+<meta name="theme-color" content="#0c1416">
+<link rel=stylesheet href="./src/drive.css">
+<canvas id=scene></canvas><canvas id=world></canvas>
+<div id=hud hidden>
+ <header>
+  <div id=clock>
+   <small id=lap>OUT LAP</small> <span id=time>0:00.000</span>
+   <div id=sectors><span></span><span></span><span></span></div>
+   <small id=best></small>
+  </div>
+  <div id=delta></div>
+  <div id=controls><button id=sound>Audio on</button><button id=cam>View</button><button id=restart title="Restart lap (T)">Restart</button><button id=pause aria-label=Pause>Ⅱ</button></div>
+ </header>
+ <div id=alert></div>
+ <footer><div></div><div id=dash><b id=gear>1</b><span id=speed>0</span> <small>km/h</small><div id=line><div id=rpm></div><i></i><i></i><i></i><i></i><i></i></div><small id=status></small><div id=aids><span id=absl>ABS</span><span id=tcl>TC</span><span id=autol>AUTO</span></div></div></footer>
+ <div id=touch><div id=steerpad><button data-code=KeyA aria-label="Steer left">◀</button> <button data-code=KeyD aria-label="Steer right">▶</button></div><div><button data-code=KeyS>Brake</button> <button data-code=KeyW>Gas</button></div></div>
+</div>
+
+<div id=paused hidden><div class=box>
+ <small><b>///</b> Paused</small>
+ <h2 id=p-track></h2>
+ <div id=p-stats></div>
+ <button id=resume>Resume →</button><button id=p-restart>Restart lap</button><button id=p-settings>Settings</button><button id=p-board>Leaderboard</button><button id=quit>Quit to menu</button>
+ <p class=hint>Esc to resume</p>
+</div></div>
+
+<div id=veil><main>
+ <small><b>/// APEX GT</b> &nbsp; / &nbsp; <span id=mode>Time trial</span></small>
+ <h1 id=title>GLENMORE<br><b>PARK</b></h1>
+ <small id=facts></small>
+ <div id=menu>
+  <div class=pick id=tracks></div>
+  <div class=row>
+   <label>Direction<select id=direction><option value=f>Forward</option><option value=r>Reverse</option></select></label>
+   <label>Conditions<select id=conditions></select></label>
+  </div>
+ </div>
+ <p id=tip>Brake before the turn, ease off as you steer and feed in the throttle as you unwind the wheel.</p>
+
+ <div class="row actions"><button id=go>Start run →</button><button id=open-settings>Settings</button><button id=open-board>Leaderboard</button></div>
+ <details id=keyhelp><summary>Controls</summary><div id=keys><b>W S</b> Throttle / brake &nbsp; <b>A D</b> Steer &nbsp; <b>C</b> View<br><b>T</b> Restart lap &nbsp; <b>R</b> Recover &nbsp; <b>G</b> Ghost &nbsp; <b>Esc</b> Pause<br><b>M</b> Auto / manual &nbsp; <b>Q E</b> Shift down / up</div><p class=hint>Gamepad or wheel · bind your axes in Settings → Controls</p></details>
+ <p id=version></p><a id=lab href="lab.html">Car viewer · Assembly lab ↗</a>
+</main></div>
+
+<aside id=settings class=panel hidden>
+ <button class=close aria-label="Close settings">×</button>
+ <h2>Settings</h2>
+ <nav class=tabs><button data-tab=audio class=on>Audio</button><button data-tab=assists>Assists</button><button data-tab=controls>Controls</button><button data-tab=graphics>Graphics</button></nav>
+ <section data-tab=audio>
+  <label>Master volume <output id=volume-out></output><input id=volume type=range min=0 max=100></label>
+  <p class=hint>Engine, tyres and wind. M mutes in the HUD with the audio button.</p>
+ </section>
+ <section data-tab=assists hidden>
+  <label>ABS<select id=abs><option value=0>Off · wheels can lock</option><option value=1>Low · more slip</option><option value=2>High</option></select></label>
+  <label>Traction control<select id=tc><option value=0>Off · rears can spin</option><option value=1>Low</option><option value=2>High</option></select></label>
+  <label class=check><input id=assist type=checkbox> Steering assist <span>limits lock at speed so you can't overdrive the front</span></label>
+  <label class=check><input id=hints type=checkbox> Braking hints</label>
+  <label class=check><input id=ghost type=checkbox> Ghost of your best lap</label>
+  <p class=hint>Lap times are stored per track, direction and conditions, with the aids you used.</p>
+ </section>
+ <section data-tab=controls hidden>
+  <label>Steering sensitivity <output></output><input id=sens type=range min=50 max=150></label>
+  <label>Steering dead zone <output></output><input id=dead type=range min=0 max=25></label>
+  <label>Steering linearity <output></output><input id=gamma type=range min=100 max=200></label>
+  <label class=check><input id=tilt type=checkbox> Tilt to steer (phones and tablets)</label>
+  <h3>Controller / wheel</h3>
+  <p id=pad class=hint>No controller detected. Press a button on it.</p>
+  <div class=row><button id=bind-steer>Bind steering</button><button id=bind-gas>Bind throttle</button><button id=bind-brake>Bind brake</button><button id=bind-reset>Reset</button></div>
+  <p id=bind-msg class=hint></p>
+  <div id=meters><label>Steer<meter id=m-steer min=-1 max=1></meter></label><label>Throttle<meter id=m-gas min=0 max=1></meter></label><label>Brake<meter id=m-brake min=0 max=1></meter></label></div>
+ </section>
+ <section data-tab=graphics hidden>
+  <label>Quality<select id=quality><option value=low>Low</option><option value=medium>Medium</option><option value=high>High · bloom</option><option value=ultra>Ultra · 4K shadows</option></select></label>
+  <p class=hint>Lower quality if the frame rate drops on a laptop or phone.</p>
+ </section>
 </aside>
-<dialog id=clips><button id=done aria-label="Close videos">×</button><h2>Temerario GT3 recordings</h2><div class=row><button id=inside>Onboard</button><button id=outside>Trackside</button></div><div id=screen></div><a id=direct target=_blank>Open on YouTube</a><p>Independent playback. Simulator audio pauses while this window is open.</p></dialog>
-<script type=module src="./src/viewer.js"></script></html>
+
+<aside id=board class=panel hidden>
+ <button class=close aria-label="Close leaderboard">×</button>
+ <h2>Leaderboard</h2>
+ <p id=board-key class=hint></p>
+ <table><thead><tr><th>#</th><th>Lap</th><th>S1</th><th>S2</th><th>S3</th><th>Aids</th><th>Date</th></tr></thead><tbody id=board-rows></tbody></table>
+ <div class=row><button id=board-clear>Clear this board</button></div>
+ <p class=hint>Your laps on this device. Online leaderboards need a server, which GitHub Pages can't host.</p>
+</aside>
+<script type=module src="./src/race.js"></script></html>

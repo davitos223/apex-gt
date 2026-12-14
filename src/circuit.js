@@ -13,10 +13,10 @@ import {loadCar} from './carmodel.js'
 const V = (...x) => new T.Vector3(...x)
 
 export const CONDITIONS = {
-  day: {name: 'Clear day', sun: [-.55, .62, .35], sunColor: 0xfff0cf, sunI: 2.5, hemiSky: 0xdeefff, hemiGround: 0x897761, hemiI: 1.45, top: [.09, .32, .61], horizon: [.66, .83, .94], clouds: .38, cloudTint: [1, 1, 1], fog: 0xcddbe3, fogD: .0011, exposure: 1.12, grassTint: 0xffffff, mountain: 0x8fa3ad, wet: false, grip: 1},
-  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 2.9, hemiSky: 0xffd9b0, hemiGround: 0x6d5a48, hemiI: 1.05, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe9c7a4, fogD: .0012, exposure: 1.05, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
-  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.9, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: .0019, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
-  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.7, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: .0024, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
+  day: {name: 'Clear day', sun: [-.55, .55, .35], sunColor: 0xfff1d6, sunI: 3.1, hemiSky: 0xcfe4ff, hemiGround: 0x6f6350, hemiI: 1.05, top: [.07, .27, .58], horizon: [.6, .78, .92], clouds: .32, cloudTint: [1, 1, 1], fog: 0xbcd2e2, fogD: .00055, exposure: 1.02, grassTint: 0xf2fff0, mountain: 0x7f98ab, wet: false, grip: 1},
+  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 3.2, hemiSky: 0xffd9b0, hemiGround: 0x5d4c3d, hemiI: .85, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe3bf9c, fogD: .0007, exposure: 1.0, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
+  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.9, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: .0012, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
+  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.7, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: .0016, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
 }
 export const QUALITY = {
   low: {pr: .75, shadow: 1024, post: false, shadows: true},
@@ -96,7 +96,7 @@ export async function build(canvas, onProgress) {
   s.fog = new T.FogExp2(0xcddbe3, .0012)
   const sun = new T.DirectionalLight(0xfff0cf, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, {left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 260})
-  sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = .035; sun.shadow.bias = -.0002
+  sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = .035; sun.shadow.radius = 3; sun.shadow.bias = -.0002
   const hemi = new T.HemisphereLight(0xdeefff, 0x897761, 1.52)
   s.add(sun, sun.target, hemi)
   const tex = makeTextures(renderer)
@@ -183,7 +183,7 @@ export async function build(canvas, onProgress) {
     sun.color.set(cond.sunColor); sun.intensity = cond.sunI
     hemi.color.set(cond.hemiSky); hemi.groundColor.set(cond.hemiGround); hemi.intensity = cond.hemiI
     renderer.toneMappingExposure = cond.exposure
-    s.environmentIntensity = cond.wet ? .8 : .54
+    s.environmentIntensity = cond.wet ? .8 : .45
   }
 
   // ---------------------------------------------------------------- post-processing & quality
@@ -240,6 +240,7 @@ export async function build(canvas, onProgress) {
 
     // skidmarks & smoke from each contact patch
     root.updateMatrixWorld()
+    const moving = lastRoot.distanceToSquared(root.position) > 1e-6
     dirV.set(Math.sin(h), 0, -Math.cos(h))
     for (const wheel of wheels) {
       const k = (wheel.front ? 0 : 2) + (wheel.left ? 0 : 1)
@@ -251,9 +252,9 @@ export async function build(canvas, onProgress) {
       wheel.hub.getWorldPosition(hubWorld); hubWorld.y = level(hubWorld.x, -hubWorld.z)
       if (amount > .25 && onRoad && p.u > 3 && !preview) {
         addSkid(k, hubWorld, dirV, Math.min(1, amount))
-        if (smoky && Math.random() < smoky * .1) puff(hubWorld, smoky)
+        if (smoky && moving && Math.random() < smoky * .1) puff(hubWorld, smoky)
       } else lastMark[k] = null
-      if (!onRoad && p.u > 8 && Math.random() < .07 && !preview && p.corners[k].surface === 1) puff(hubWorld, .5)
+      if (!onRoad && p.u > 8 && Math.random() < .07 && !preview && moving && p.corners[k].surface === 1) puff(hubWorld, .5)
     }
     for (const sp of puffs) if (sp.visible) {
       sp.life -= dt * .55; if (sp.life <= 0) { sp.visible = false; continue }

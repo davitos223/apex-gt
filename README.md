@@ -2,7 +2,7 @@
 
 A browser time-trial game with the Lamborghini Temerario GT3. Pick a braking point, ease the car into the corner, then see how early you can get back on the throttle. Chase your ghost, beat your sectors and climb your own leaderboard.
 
-**[Play APEX GT in your browser](https://davitos223.github.io/apex-gt/drive.html)**
+**[Play APEX GT in your browser](https://davitos223.github.io/apex-gt/)** · [Car viewer](https://davitos223.github.io/apex-gt/lab.html)
 
 ## Circuits
 
@@ -42,7 +42,7 @@ Requires Node 22.
 
 ```sh
 npm install
-npm run dev        # http://127.0.0.1:5173/drive.html
+npm run dev        # http://127.0.0.1:5173/
 npm run build      # production build in dist/
 npm run sim        # headless autopilot laps on every track and direction
 ```

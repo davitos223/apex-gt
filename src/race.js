@@ -182,15 +182,28 @@ function finish(t, bad, splits) {
 }
 
 // ---------------------------------------------------------------- menus and panels
+// small outline of every circuit for the track cards
+const outlines = {}
+function outline() {
+  const b = H.bounds, span = Math.max(b.x1 - b.x0, b.y1 - b.y0), k = 92 / span
+  const ox = 50 - (b.x1 - b.x0) * k / 2, oy = 50 + (b.y1 - b.y0) * k / 2
+  let d = ''
+  for (let i = 0; i < H.N; i += 4) { const p = at(i); d += (i ? 'L' : 'M') + (ox + (p.x - b.x0) * k).toFixed(1) + ' ' + (oy - (p.y - b.y0) * k).toFixed(1) }
+  const s0 = at(0)
+  return `<svg viewBox="0 0 100 100" aria-hidden=true><path d="${d}Z"/><circle cx="${(ox + (s0.x - b.x0) * k).toFixed(1)}" cy="${(oy - (s0.y - b.y0) * k).toFixed(1)}" r=4 /></svg>`
+}
+for (const t of TRACKS) { H.setTrack(t, false); outlines[t.id] = outline() }
+const bestFor = id => store.get(`best.${id}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}`, null)
+
 function renderMenu() {
   const def = H.track
   const [a, ...rest] = def.name.toUpperCase().split(' ')
   $('title').innerHTML = a + '<br><b>' + rest.join(' ') + '</b>'
   $('facts').textContent = `Temerario GT3 · ${(H.length / 1000).toFixed(2)} km · ${H.corners.length} corners · ${CONDITIONS[S.cond].name}${S.dir === 'r' ? ' · Reverse' : ''}`
-  $('tracks').innerHTML = TRACKS.map(t => `<button data-id=${t.id} class="${t.id === S.track ? 'on' : ''}"><strong>${t.name}</strong><span>${t.blurb}</span></button>`).join('')
+  $('tracks').innerHTML = TRACKS.map(t => { const pb = bestFor(t.id); return `<button data-id=${t.id} class="${t.id === S.track ? 'on' : ''}">${outlines[t.id]}<div><strong>${t.name}</strong><span>${t.blurb}</span><em>${pb ? 'Best ' + time(pb.time) : 'No lap set'}</em></div></button>` }).join('')
   for (const b of $('tracks').children) b.onclick = () => { S.track = b.dataset.id; save(); change() }
   $('direction').value = S.dir; $('conditions').value = S.cond
-  $('version').textContent = (engine ? '3D · ' + VIEWS.join(' / ') : 'Lightweight view') + (best ? ' · Best ' + time(best.time) : '')
+  $('version').textContent = engine ? '3D · ' + VIEWS.join(' / ') : 'Lightweight view'
 }
 $('conditions').innerHTML = Object.entries(CONDITIONS).map(([k, c]) => `<option value=${k}>${c.name}${c.wet ? ' · less grip' : ''}</option>`).join('')
 $('direction').onchange = e => { S.dir = e.target.value; save(); change() }
@@ -286,14 +299,28 @@ function controls() {
   if (!$('settings').hidden) { $('m-steer').value = out.steer; $('m-gas').value = out.gas; $('m-brake').value = out.brake }
   return out
 }
+// three states: menu (veil), racing (active) and paused (started but not active)
+let started = false
 function run(v) {
   if (v && (loading || !car)) return
-  active = v; keys = {}; $('veil').hidden = v; $('hud').hidden = !v
-  if (v) { for (const p of document.querySelectorAll('.panel')) p.hidden = true; if (!muted) audio.start(); last = performance.now(); $('go').textContent = 'Resume →' }
-  else { audio.stop(); renderMenu() }
+  active = v; keys = {}; $('veil').hidden = v || started; $('paused').hidden = v || !started; $('hud').hidden = !v && !started
+  document.body.classList.toggle('is-paused', !v && started)
+  if (v) { started = true; $('veil').hidden = true; $('hud').hidden = false; for (const p of document.querySelectorAll('.panel')) p.hidden = true; if (!muted) audio.start(); last = performance.now() }
+  else { audio.stop(); renderMenu(); if (started) renderPause() }
 }
+function renderPause() {
+  $('p-track').textContent = H.track.name + (S.dir === 'r' ? ' · Reverse' : '')
+  const rows = [['Lap', car.lap ? String(car.lap) : 'Out lap'], ['Current', time(car.clock)], ['Best', best ? time(best.time) : '—'], ['Conditions', CONDITIONS[S.cond].name]]
+  $('p-stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('')
+}
+function quit() { started = false; restart(false); run(false) }
+$('resume').onclick = () => run(true)
+$('p-restart').onclick = () => { restart(); run(true) }
+$('p-settings').onclick = () => openPanel('settings')
+$('p-board').onclick = () => openPanel('board')
+$('quit').onclick = quit
 function action(k) {
-  if (k === 'Escape' || k === 'KeyP') { run(!active); return }
+  if (k === 'Escape' || k === 'KeyP') { if (active) run(false); else if (started) { if (![...document.querySelectorAll('.panel')].some(p => !p.hidden)) run(true); else for (const p of document.querySelectorAll('.panel')) p.hidden = true } return }
   if (!active) return
   if (k === 'KeyR') recover()
   if (k === 'KeyT') restart()
@@ -319,11 +346,14 @@ function map() {
   const b = H.bounds, span = Math.max(b.x1 - b.x0, b.y1 - b.y0)
   const scale = Math.min(W * .2, Hh * .24) / span
   const portrait = coarse.matches && Hh > W
-  const ox = W * .04, oy = coarse.matches ? (portrait ? Hh * .74 : Hh * .78) : Hh * .93
+  const ox = W * .03 + 14, oy = coarse.matches ? (portrait ? Hh * .74 : Hh * .78) : Hh * .955 - 14
   const P = (x, y) => [ox + (x - b.x0) * scale, oy - (y - b.y0) * scale]
   const path = (from, to) => { g.beginPath(); for (let i = from; i <= to; i += 2) { const p = at(i); g.lineTo(...P(p.x, p.y)) } }
   g.save(); g.lineJoin = 'round'
-  path(0, H.N); g.closePath(); g.strokeStyle = '#14191de6'; g.lineWidth = 8; g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke()
+  // dark rounded backdrop so the map reads over the road
+  const pad = 14, bx = ox - pad, by = oy - (b.y1 - b.y0) * scale - pad, bw = (b.x1 - b.x0) * scale + pad * 2, bh = (b.y1 - b.y0) * scale + pad * 2
+  g.fillStyle = '#0b141cb8'; g.beginPath(); g.roundRect(bx, by, bw, bh, 8); g.fill()
+  path(0, H.N); g.closePath(); g.strokeStyle = '#000a'; g.lineWidth = 6; g.stroke(); g.strokeStyle = '#dfe7ea'; g.lineWidth = 2.5; g.stroke()
   // sectors completed this lap, coloured like the timing screen
   const cols = ['#b46bff', '#46e08a', '#ffc43a']
   for (let s = 0; s < 3; s++) if (car.lap && car.splits[s] !== undefined) { path(H.sectors[s], s < 2 ? H.sectors[s + 1] : H.N); g.strokeStyle = cols[sectorClass(s, car.splits)]; g.stroke() }
@@ -349,7 +379,7 @@ function updateHud() {
     const ref = best.traceF[car.i]
     const dl = car.clock - ref
     d.textContent = (dl >= 0 ? '+' : '−') + Math.abs(dl).toFixed(2); d.className = dl >= 0 ? 'up' : 'down'
-  } else { d.textContent = car.invalid && car.lap ? 'INVALID' : ''; d.className = car.invalid ? 'up' : '' }
+  } else { d.textContent = car.invalid && car.lap ? 'Invalid' : ''; d.className = car.invalid ? 'flag' : '' }
   const spans = $('sectors').children
   for (let s = 0; s < 3; s++) {
     const done = car.splits[s] !== undefined
@@ -399,7 +429,7 @@ function draw(now) {
   if (car) {
     if (engine && !loading) {
       g.clearRect(0, 0, W, Hh)
-      try { engine.frame(car, view, !active, ghostPose, {time: time(car.clock), sub: car.lap ? `LAP ${car.lap}${best ? ' · BEST ' + time(best.time) : ''}` : 'OUT LAP'}) } catch (e) { fallback(e) }
+      try { engine.frame(car, view, !started, ghostPose, {time: time(car.clock), sub: car.lap ? `LAP ${car.lap}${best ? ' · BEST ' + time(best.time) : ''}` : 'OUT LAP'}) } catch (e) { fallback(e) }
     } else if (!engine) roadView()
     if (active) map()
   }
