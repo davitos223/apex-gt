@@ -48,7 +48,7 @@ export function makeTextures(renderer) {
   const grass = noiseTexture(renderer, [96, 128, 60], 46, (x, y) => 9 * Math.sin(x * .05) * Math.sin(y * .043) + (rand() < .02 ? 22 : 0))
   const gravel = noiseTexture(renderer, [176, 158, 124], 90)
   const sand = noiseTexture(renderer, [205, 178, 128], 34, (x, y) => 7 * Math.sin(x * .09 + y * .02) * Math.sin(y * .05))
-  const curb = canvasTexture(renderer, 64, 128, g => { g.fillStyle = '#f1efe8'; g.fillRect(0, 0, 64, 128); g.fillStyle = '#d53527'; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 60, 64, 4); g.fillRect(0, 124, 64, 4) })
+  const curb = canvasTexture(renderer, 64, 128, g => { g.fillStyle = '#e6e3da'; g.fillRect(0, 0, 64, 128); g.fillStyle = '#b3201f'; g.fillRect(0, 0, 64, 64); g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 60, 64, 4); g.fillRect(0, 124, 64, 4) })
   const runoff = canvasTexture(renderer, 64, 256, g => { g.fillStyle = '#3b4f86'; g.fillRect(0, 0, 64, 256); g.fillStyle = '#c43b33'; for (let k = 0; k < 4; k++) g.fillRect(0, k * 64, 64, 22) })
   const fence = canvasTexture(renderer, 128, 128, g => {
     g.strokeStyle = 'rgba(200,205,210,.85)'; g.lineWidth = 2
@@ -117,8 +117,7 @@ export function buildWorld(scene, renderer, tex, cond) {
 
   // ---------------------------------------------------------------- road with rubbered-in line
   const line = racingLine()
-  const wet = cond.wet
-  const roadMat = mat({map: tex.tarmac, vertexColors: true, roughness: wet ? .38 : .88, metalness: wet ? .05 : 0, color: wet ? 0xb4b8bc : 0xffffff})
+  const roadMat = mat({map: tex.tarmac, vertexColors: true, roughness: .88, metalness: 0})
   tex.tarmac.repeat.set(1, 1)
   const roadSection = Array.from({length: 17}, (_, j) => [-7 + j * 14 / 16, .02])
   strip('Racing surface', roadSection, roadMat, 14, 0, N, (i, j, w) => {
@@ -142,7 +141,10 @@ export function buildWorld(scene, renderer, tex, cond) {
   const side = (pts, a) => { const sec = pts.map(([w, h]) => [typeof w === 'function' ? i => a * w(i) : w * a, h]); if (a < 0) sec.reverse(); return sec }
   const wide = (sec, u) => (sec.u = u, sec)
   const kerbMat = mat({map: tex.curb, roughness: .6}), sausageMat = mat({color: 0xf2c51c, roughness: .55})
-  const green = mat({map: groundTex, color: groundTint})
+  // modern circuits paint a green strip behind the kerb (track-limit apron); old-school ones don't
+  const apron = track.edges?.apron === false ? null : mat({color: 0x2f7d3c, roughness: .8})
+  // the verge runs under every run-off band: pushed back in depth so it can't flicker through them from afar
+  const green = mat({map: groundTex, color: groundTint, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 6})
   const gravel = mat({map: tex.gravel, roughness: 1}), runoff = mat({map: tex.runoff, roughness: .75})
   const asphalt = mat({map: tex.tarmac, roughness: .9, color: 0xd2d2cf})
   const look = {[GRAVEL]: [gravel, .035, 7, 7], [TARMAC]: [runoff, .026, 6, 0], [ASPHALT]: [asphalt, .024, 14, 14]}
@@ -150,6 +152,7 @@ export function buildWorld(scene, renderer, tex, cond) {
   for (const [sd, a] of [[0, -1], [1, 1]]) {
     const wall = i => road[i].wall[sd], band = i => road[i].band[sd], inner = i => road[i].kerb[sd] ? kOut + .01 : ROAD_EDGE + .02
     for (const [lo, hi] of ranges(i => road[i].kerb[sd])) strip('Kerb', side([[6.94, .022], [7.24, .072], [kOut - .08, .098], [kOut, .01]], a), kerbMat, step * 2, lo, hi)
+    if (apron) for (const [lo, hi] of ranges(i => road[i].kerb[sd] && !road[i].sausage[sd])) strip('Kerb apron', side([[kOut, .042], [kOut + 1.1, .042]], a), apron, 4, lo, hi)
     for (const [lo, hi] of ranges(i => road[i].sausage[sd])) strip('Sausage kerb', side([[kOut + .1, .01], [kOut + .22, .11], [kOut + .63, .11], [kOut + .75, .01]], a), sausageMat, 3, lo, hi)
     const span = f => i => 6.86 + (wall(i) + .4 - 6.86) * f
     strip('Verge', wide(side([span(0), span(.25), span(.5), span(.75), span(1)].map(w => [w, .005]), a), 0), green, 8)
@@ -366,7 +369,7 @@ export function buildWorld(scene, renderer, tex, cond) {
   }
   for (let k = 0; k < 2600 * th.bush; k++) {
     const i = rand() * N | 0, a = rand() < .5 ? -1 : 1, w = 17 + rand() * 9, [x, y] = offset(i, a * w)
-    if (near(x, y) < 16.5) continue
+    if (near(x, y) < 19) continue   // clear of the barrier even for the widest bush
     bushes.push({x, y, z: level(x, y) + .2, sx: 1 + rand() * 1.6, sy: .7 + rand() * .8, sz: 1 + rand() * 1.6, yaw: rand() * 6, color: th.scrub ? new T.Color().setHSL(.1 + rand() * .05, .3, .3 + rand() * .1).getHex() : new T.Color().setHSL(.22 + rand() * .08, .35, .14 + rand() * .1).getHex()})
   }
   const foliage = mat({roughness: .85, flatShading: true})
@@ -388,6 +391,12 @@ export function buildWorld(scene, renderer, tex, cond) {
 
   return {
     group, scenery, markers, lights,
+    // standing water: darker, glossier tarmac as the track gets wet (0 dry .. 1 soaked)
+    wetness(w) {
+      roadMat.roughness = .88 - .62 * w; roadMat.metalness = .08 * w; roadMat.color.setScalar(1 - .42 * w)
+      asphalt.roughness = .9 - .55 * w; asphalt.color.set(0xd2d2cf).multiplyScalar(1 - .3 * w)
+      kerbMat.roughness = .6 - .4 * w
+    },
     dispose() { group.removeFromParent(); geos.forEach(g => g.dispose()); mats.forEach(m => m.dispose()) },
   }
 }

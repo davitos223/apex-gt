@@ -16,11 +16,14 @@ import {CARS} from './dynamics.js'
 const V = (...x) => new T.Vector3(...x)
 
 export const CONDITIONS = {
-  day: {name: 'Clear day', sun: [-.55, .55, .35], sunColor: 0xfff1d6, sunI: 3.1, hemiSky: 0xcfe4ff, hemiGround: 0x6f6350, hemiI: 0.819, top: [.05, .24, .6], horizon: [.55, .75, .93], clouds: .32, cloudTint: [1, 1, 1], fog: 0xbcd2e2, fogD: 0.00034, exposure: 1.02, grassTint: 0xf2fff0, mountain: 0x7f98ab, wet: false, grip: 1},
-  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 3.2, hemiSky: 0xffd9b0, hemiGround: 0x5d4c3d, hemiI: 0.663, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe3bf9c, fogD: 0.00043, exposure: 1.0, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1},
-  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.482, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: 0.00074, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1},
-  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.326, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: 0.00099, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88},
+  day: {name: 'Clear day', sun: [-.55, .55, .35], sunColor: 0xfff1d6, sunI: 3.1, hemiSky: 0xcfe4ff, hemiGround: 0x6f6350, hemiI: 0.819, top: [.05, .24, .6], horizon: [.55, .75, .93], clouds: .32, cloudTint: [1, 1, 1], fog: 0xbcd2e2, fogD: 0.00034, exposure: 1.02, grassTint: 0xf2fff0, mountain: 0x7f98ab, wet: false, grip: 1, air: 24, trackT: 38},
+  golden: {name: 'Golden hour', sun: [-.8, .16, .5], sunColor: 0xffb46a, sunI: 3.2, hemiSky: 0xffd9b0, hemiGround: 0x5d4c3d, hemiI: 0.663, top: [.16, .26, .5], horizon: [1, .68, .42], clouds: .45, cloudTint: [1, .78, .6], fog: 0xe3bf9c, fogD: 0.00043, exposure: 1.0, grassTint: 0xf1e2b8, mountain: 0x9a8a8e, wet: false, grip: 1, air: 21, trackT: 28},
+  overcast: {name: 'Overcast', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.482, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: 0.00074, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1, air: 17, trackT: 21},
+  damp: {name: 'Damp', sun: [-.3, .7, .25], sunColor: 0xdfe8f0, sunI: 1.1, hemiSky: 0xcdd6de, hemiGround: 0x5f5d58, hemiI: 1.326, top: [.36, .41, .47], horizon: [.66, .7, .74], clouds: .9, cloudTint: [.78, .8, .84], fog: 0xaab3ba, fogD: 0.00099, exposure: 1.15, grassTint: 0xd8e2cc, mountain: 0x7f8a90, wet: true, grip: .88, air: 14, trackT: 16, wetness: .3},
+  changeable: {name: 'Changeable', sun: [-.3, .8, .2], sunColor: 0xe6ecf2, sunI: .9, hemiSky: 0xd6dde3, hemiGround: 0x6f6a60, hemiI: 1.482, top: [.42, .47, .52], horizon: [.72, .75, .78], clouds: .85, cloudTint: [.86, .88, .9], fog: 0xb9c0c5, fogD: 0.00074, exposure: 1.18, grassTint: 0xe8ede0, mountain: 0x8d979c, wet: false, grip: 1, air: 18, trackT: 26, dynamic: true},
 }
+// what a downpour looks like: the changeable sky blends towards this as the rain sets in
+export const RAIN = {sunColor: 0xc4ccd4, sunI: .45, hemiSky: 0xa9b3bc, hemiGround: 0x4c4d4b, hemiI: 1.5, top: [.28, .32, .36], horizon: [.52, .56, .6], clouds: 1, cloudTint: [.56, .58, .62], fog: 0x8c959c, fogD: .0024, exposure: 1.12}
 export const QUALITY = {
   low: {pr: .75, shadow: 1024, post: false, shadows: true},
   medium: {pr: 1, shadow: 2048, post: true, shadows: true},
@@ -61,7 +64,9 @@ function prepareNamed(gl, {name, scale = 1, share = .44, glass = null, brakeNode
         hubs.set(key, {hub, spin, front: corner[1] === 'F', left: centre.x > 0, y0: centre.y})
       }
       const {hub, spin} = hubs.get(key)
-      ;(tag[1] === 'SUSP' ? hub : spin).attach(o)
+      // a part centred off the axle (brake calliper sharing the rim's material) must not spin with the wheel
+      const off = new T.Box3().setFromObject(o).getCenter(V()).sub(hub.position)
+      ;(tag[1] === 'SUSP' || Math.hypot(off.y, off.z) > .04 ? hub : spin).attach(o)
     } else if (tag) steering.attach(o)
     else body.attach(o)
     if (/Carpaint/.test(o.material.name)) { o.material.roughness = .3; o.material.metalness = .3 }
@@ -223,7 +228,7 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     cond = CONDITIONS[conditionKey] || CONDITIONS.day
     world?.dispose(); props?.removeFromParent(); rotors = []; screen = null
     skCol.fill(0); skGeo.attributes.color.needsUpdate = true; lastMark.fill(null)
-    world = buildWorld(s, renderer, tex, cond)
+    world = buildWorld(s, renderer, tex, cond); baseCond = cond; wx = null; world.wetness(cond.wetness ?? (cond.wet ? .3 : 0))
     if (track.props) {
       try {
         const g = await loader.loadAsync(track.props)
@@ -244,7 +249,7 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     for (let i = 0; i < p.count; i++) uv.push(wide ? (p.getX(i) - b.min.x) / sx : (p.getZ(i) - b.min.z) / sz, 1 - (p.getY(i) - b.min.y) / (b.max.y - b.min.y))
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   }
-  function applyConditions() {
+  function applyConditions(cond = baseCond) {
     const u = sky.material.uniforms
     u.top.value.setRGB(...cond.top); u.horizon.value.setRGB(...cond.horizon); u.sunDir.value.set(...cond.sun).normalize()
     u.sunColor.value.set(cond.sunColor); u.cover.value = cond.clouds; u.tint.value.setRGB(...cond.cloudTint)
@@ -287,8 +292,38 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
   let last = performance.now(), fov = 58, shake = 0, screenClock = 0, lastHits = 0
   const hubWorld = V(), dirV = V()
   let camYaw = null, camGrade = null, camHeight = null
+  // ---------------------------------------------------------------- live weather (see weather.js)
+  let baseCond = CONDITIONS.day, wx = null, wxApplied = -1, wetShown = -1
+  const lerpC = (a, b, t) => new T.Color(a).lerp(new T.Color(b), t).getHex()
+  const lerpA = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t)
+  function blend(a, b, t) {
+    const o = {...a}
+    for (const k of ['sunColor', 'hemiSky', 'hemiGround', 'fog']) o[k] = lerpC(a[k], b[k], t)
+    for (const k of ['sunI', 'hemiI', 'clouds', 'fogD', 'exposure']) o[k] = a[k] + (b[k] - a[k]) * t
+    for (const k of ['top', 'horizon', 'cloudTint']) o[k] = lerpA(a[k], b[k], t)
+    return o
+  }
+  // rain: streaks in a 60 m box around the camera, repeating every 30 m so it can scroll without a seam
+  const rainGeo = new T.BufferGeometry(), rp = []
+  for (let k = 0; k < 2600; k++) { const x = (Math.random() - .5) * 60, y = Math.random() * 30, z = (Math.random() - .5) * 60
+    for (const o of [0, 30]) rp.push(x, y + o, z, x + .05, y + o + .75, z + .02) }
+  rainGeo.setAttribute('position', new T.Float32BufferAttribute(rp, 3))
+  const rain = new T.LineSegments(rainGeo, new T.LineBasicMaterial({color: 0xc9d2dc, transparent: true, opacity: 0, depthWrite: false, fog: false}))
+  rain.frustumCulled = false; rain.visible = false; s.add(rain)
+  function setWeather(state) { wx = state }
   function frame(p, view, preview = false, ghostPose = null, info = null) {
     const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now
+    if (wx && world) {
+      if (baseCond.dynamic && Math.abs(wx.cloud + wx.rain - wxApplied) > .004) {
+        // sunny -> overcast with the cloud, then towards the downpour palette with the rain
+        wxApplied = wx.cloud + wx.rain
+        const sunny = blend(baseCond, CONDITIONS.day, Math.max(0, 1 - wx.cloud / .6))
+        applyConditions(blend(sunny, RAIN, Math.min(1, wx.rain * 1.2)))
+      }
+      if (Math.abs(wx.wet - wetShown) > .01) { wetShown = wx.wet; world.wetness(wx.wet); s.environmentIntensity = .45 + .4 * wx.wet }
+      rain.visible = wx.rain > .02; rain.material.opacity = Math.min(.5, wx.rain * .6)
+      if (rain.visible) rain.position.set(c.position.x, c.position.y - 30 + 30 - (now / 1000 * 16) % 30 - 15, c.position.z)
+    }
     const {x, y, h} = p, z = level(x, y), grade = slope(x, y, h), bank = slope(x, y, h + Math.PI / 2)
     root.position.set(x, z + .021, -y)
     root.rotation.set(-Math.atan(grade), Math.PI - h, -Math.atan(bank), 'YXZ')
@@ -403,11 +438,14 @@ export async function build(canvas, onProgress, startCar = 'temerario') {
     const wantFov = preview ? 58 : (inside ? 66 : 58) + clamp(p.u - 30, 0, 50) * .14
     fov += (wantFov - fov) * Math.min(1, dt * 3); if (Math.abs(c.fov - fov) > .01) { c.fov = fov; c.updateProjectionMatrix() }
     c.up.copy(up); c.lookAt(look)
+    // dev only: window.__cam = {x, y, z, tx, ty, tz} (game coordinates) parks the camera for inspecting the track
+    if (import.meta.env?.DEV) window.__scene = s
+    if (import.meta.env?.DEV && window.__cam) { const q = window.__cam; c.position.set(q.x, q.z, -q.y); c.up.set(0, 1, 0); c.lookAt(q.tx, q.tz, -q.ty) }
     sun.target.position.copy(root.position); sun.position.copy(root.position).add(V(...cond.sun).normalize().multiplyScalar(120))
     sky.position.copy(c.position)
     if (composer && quality.post) composer.render(); else renderer.render(s, c)
   }
   function flash(color) { world?.lights.forEach(l => { l.material.color.set(color); }); setTimeout(() => world?.lights.forEach(l => l.material.color.set(0x3a0a0a)), 3000) }
   setQuality('high')
-  return {frame, loadTrack, setQuality, flash, setCar, renderer, camera: c, scene: s, get world() { return world }}
+  return {frame, loadTrack, setQuality, flash, setCar, setWeather, renderer, camera: c, scene: s, get world() { return world }}
 }

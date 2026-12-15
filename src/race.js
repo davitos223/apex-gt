@@ -3,6 +3,7 @@ import * as H from './handling.js'
 import {TRACKS} from './tracks.js'
 import {buildLayout} from './layout.js'
 import {raceAudio} from './raceaudio.js'
+import {createWeather} from './weather.js'
 const {spawn, tick, shift, at, offset, wrap, clamp, advice, flyingStart} = H
 const $ = id => document.getElementById(id)
 
@@ -135,9 +136,12 @@ let car, view = 0, active = false, muted = false, last = 0, acc = 0, message = '
 let engine = null, loading = false, ready = false
 let best = null, board = [], cur = null, ghostRec = [], sectorBest = [], lastSplits = []
 const audio = raceAudio(() => active && !muted, () => S.volume / 100, H.currentCar().sound)
-const settings = () => ({abs: Number(S.abs), tc: Number(S.tc), assist: !!S.assist, grip: CONDITIONS[S.cond].grip})
+// grip comes from the live track: rubber, temperature and water (weather.js)
+let wx = null, wxShown = 0
+const settings = () => ({abs: Number(S.abs), tc: Number(S.tc), assist: !!S.assist, grip: wx ? wx.grip() : CONDITIONS[S.cond].grip})
+const surfaceTag = () => CONDITIONS[S.cond].dynamic ? 'mixed' : CONDITIONS[S.cond].wet ? 'wet' : 'dry'
 const carTag = () => S.car === 'temerario' ? '' : ':' + S.car
-const key = () => `${S.track}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}${carTag()}`
+const key = () => `${S.track}:${S.dir}:${surfaceTag()}${carTag()}`
 const time = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(3).padStart(6, '0')
 const short = t => t >= 60 ? time(t) : t.toFixed(3)
 
@@ -153,6 +157,7 @@ function newLapRecording() { cur = new Float32Array(H.N).fill(-1); ghostRec = []
 function selectTrack() {
   const def = TRACKS.find(t => t.id === S.track) || TRACKS[0]
   H.setTrack(def, S.dir === 'r')
+  wx = createWeather(CONDITIONS[S.cond] || CONDITIONS.day, H.length)
   scenery2D(); markers = []
   loadRecords(); restart(false)
   renderMenu()
@@ -199,7 +204,7 @@ function outline(pts) {
   return `<svg viewBox="0 0 100 100" aria-hidden=true><path d="${d}Z"/><circle cx="${cx}" cy="${cy}" r=5 /></svg>`
 }
 for (const t of TRACKS) outlines[t.id] = outline(t.points || buildLayout(t.segments, 20).points)
-const bestFor = id => store.get(`best.${id}:${S.dir}:${CONDITIONS[S.cond].wet ? 'wet' : 'dry'}${carTag()}`, null)
+const bestFor = id => store.get(`best.${id}:${S.dir}:${surfaceTag()}${carTag()}`, null)
 
 function renderMenu() {
   const def = H.track
@@ -213,7 +218,7 @@ function renderMenu() {
   $('direction').value = S.dir; $('conditions').value = S.cond; $('car').value = S.car
   $('version').textContent = engine ? '3D · ' + VIEWS.join(' / ') : 'Lightweight view'
 }
-$('conditions').innerHTML = Object.entries(CONDITIONS).map(([k, c]) => `<option value=${k}>${c.name}${c.wet ? ' · less grip' : ''}</option>`).join('')
+$('conditions').innerHTML = Object.entries(CONDITIONS).map(([k, c]) => `<option value=${k}>${c.name}${c.dynamic ? ' · rain comes and goes' : c.wet ? ' · less grip' : ''}</option>`).join('')
 $('car').innerHTML = Object.entries(H.CARS).map(([k, c]) => `<option value=${k}>${c.name}</option>`).join('')
 $('car').onchange = async e => {
   S.car = e.target.value; save(); H.setCar(S.car); audio.setCar?.(H.currentCar().sound)
@@ -237,7 +242,7 @@ for (const t of document.querySelectorAll('.tabs button')) t.onclick = () => {
   for (const s of document.querySelectorAll('#settings section')) s.hidden = s.dataset.tab !== t.dataset.tab
 }
 function renderBoard() {
-  $('board-key').textContent = `${H.currentCar().short} · ${H.track.name} · ${S.dir === 'r' ? 'reverse' : 'forward'} · ${CONDITIONS[S.cond].wet ? 'damp' : 'dry'}`
+  $('board-key').textContent = `${H.currentCar().short} · ${H.track.name} · ${S.dir === 'r' ? 'reverse' : 'forward'} · ${surfaceTag() === 'wet' ? 'damp' : surfaceTag()}`
   $('board-rows').innerHTML = board.length ? board.map((e, k) => `<tr class="${best && e.time === best.time ? 'me' : ''}"><td>${k + 1}</td><td>${time(e.time)}</td>${[0, 1, 2].map(j => `<td>${(j ? e.splits[j] - e.splits[j - 1] : e.splits[0])?.toFixed(2) ?? '—'}</td>`).join('')}<td>${e.aids || ''}</td><td>${new Date(e.date).toLocaleDateString()}</td></tr>`).join('') : '<tr><td colspan=7>No laps yet. Set one!</td></tr>'
 }
 $('board-clear').onclick = () => { if (!confirm('Clear the laps and ghost stored for this track, direction and conditions?')) return; store.set('board.' + key(), []); store.set('best.' + key(), null); loadRecords(); renderBoard(); renderMenu() }
@@ -433,6 +438,8 @@ function draw(now) {
       if (car.lap && car.clock >= ghostRec.length / 30) ghostRec.push(car.x, car.y, car.h)
     }
     audio.update(car); hold -= dt
+    wx.step(dt, car.u * dt); engine?.setWeather(wx.state)
+    if ((wxShown -= dt) < 0) { wxShown = .5; $('wx').textContent = wx.label() }
     updateHud()
   }
   ghostPose = null
@@ -465,7 +472,7 @@ function fallback(err) {
 selectTrack()
 requestAnimationFrame(draw)
 // handle for debugging from the console
-window.apex = {get car() { return car }, get engine() { return engine }, H, S}
+window.apex = {get car() { return car }, get engine() { return engine }, get wx() { return wx }, H, S}
 if (scene.getContext('webgl2', {antialias: true, alpha: false, powerPreference: 'high-performance'})) {
   loading = true; $('version').textContent = 'Loading ' + H.currentCar().short + '…'
   build(scene, f => { $('version').textContent = 'Loading ' + H.currentCar().short + ' · ' + Math.round(f * 100) + '%' }, S.car)

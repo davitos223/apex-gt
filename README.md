@@ -20,6 +20,8 @@ A browser time-trial game with three GT3 cars: the Lamborghini Temerario GT3, th
 
 Every circuit runs in its real direction (reverse is optional), in clear, golden-hour, overcast or damp conditions (damp has less grip and its own leaderboard).
 
+The track is simulated live. A green track gains grip as rubber goes down over the first few laps. Slicks work best on a track around 35 °C, so a cold overcast surface or a scorching one gives a little less. **Changeable** conditions let cloud and rain come and go through the session. Rain soaks the track in seconds, and it takes minutes to dry, faster when the sun is out. The sky, rain and wet sheen on the road follow along, and a line under the lap timer shows the state, the track temperature and the current grip. Changeable runs keep their own leaderboard.
+
 ![Ridgeway Ring layout](docs/ridgeway-sketch.svg)
 
 ## Controls
@@ -73,7 +75,8 @@ GitHub Actions builds and deploys `dist/` to GitHub Pages on every push to `main
 - `src/dynamics.js`: engine, gearing, tyre slip curve, ABS, suspension.
 - `src/layout.js`, `src/tracks.js`: circuit definitions (Ridgeway is built from straights and arcs that close automatically).
 - `src/track.js`: procedural world (road, kerbs, gravel, barriers, trees, signage).
-- `src/circuit.js`: renderer, sky, lighting, conditions, ghost, skidmarks, smoke, post-processing.
+- `src/circuit.js`: renderer, sky, lighting, conditions and live weather, ghost, skidmarks, smoke, post-processing.
+- `src/weather.js`: track rubber, temperature, rain and water simulation (grip multiplier for the physics).
 - `src/race.js`: game loop, input, HUD, sectors, delta, leaderboard, settings.
 - `tools/blender/build_ridgeway.py`: Blender script that models the Ridgeway scenery (pits, tower, grandstands, bridges, marshal posts, farms, wind turbines) into `public/ridgeway-props.glb`. Rebuild with `npm run build-props` (needs `blender` on PATH).
 - `tools/design-track.mjs`: checks a layout (clearances, gradients) and draws the sketch.

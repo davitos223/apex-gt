@@ -9,7 +9,7 @@ export const TRACKS = [
     name: 'Glenmore Park',
     blurb: 'Parkland circuit · 2.36 km · a hilltop hairpin, a long downhill left and a tight chicane',
     edges: {  // fictional English parkland: narrow grass verges, gravel at the slow corners, walls close
-      kerb: 1, straight: 'grass 13', slow: 'grass 9 gravel 24', medium: 'grass 10 gravel 20', fast: 'grass 17',
+      kerb: 1.3, straight: 'grass 13', slow: 'grass 9 gravel 24', medium: 'grass 10 gravel 20', fast: 'grass 17',
       turns: {
         1: {out: 'grass 9 gravel 26'},
         4: {out: 'gravel 28', in: 'grass 12'},                    // Boathouse hairpin
@@ -54,7 +54,7 @@ export const TRACKS = [
     name: 'Ridgeway Ring',
     blurb: 'Ardennes-style circuit · 3.63 km · La Source, Eau Rouge, Pouhon, Blanchimont and the Bus Stop',
     edges: {  // after Spa: tarmac run-off with the 2022 gravel restored at Raidillon, Combes, Pouhon and Stavelot
-      kerb: 1.3, straight: 'grass 15', slow: 'asphalt 16 gravel 28', medium: 'asphalt 20', fast: 'asphalt 14 grass 22',
+      kerb: 1.6, straight: 'grass 15', slow: 'asphalt 16 gravel 28', medium: 'asphalt 20', fast: 'asphalt 14 grass 22',
       turns: {
         1: {out: 'asphalt 26', in: 'asphalt 12'},                 // La Source
         2: {out: 'asphalt 16 gravel 34', kerb: 'in', span: 140},  // Eau Rouge / Raidillon
@@ -117,7 +117,7 @@ export const TRACKS = [
     blurb: 'After Fuji · 1.1 km straight into a hairpin, 100R, 300R and a twisty uphill last sector',
     theme: 'volcano',
     edges: {  // after Fuji: wide open tarmac run-off with gravel beyond at the heavy stops
-      kerb: 1.3, straight: 'grass 18', slow: 'asphalt 20 gravel 34', medium: 'asphalt 24', fast: 'asphalt 16 grass 26',
+      kerb: 1.6, straight: 'grass 18', slow: 'asphalt 20 gravel 34', medium: 'asphalt 24', fast: 'asphalt 16 grass 26',
       turns: {
         1: {out: 'asphalt 30 gravel 54', in: 'asphalt 14'},       // TGR Corner, huge run-off
         2: {out: 'asphalt 24'},                                   // Koka
@@ -168,7 +168,7 @@ export const TRACKS = [
     blurb: 'After Le Mans · Dunlop, Tertre Rouge, the Mulsanne chicanes, Arnage and the Porsche Curves',
     theme: 'forest',
     edges: {  // after Le Mans: a public road for most of the lap, armco close in, big run-off only where they stop
-      kerb: 1.1, straight: 'grass 12', slow: 'asphalt 24', medium: 'grass 10 gravel 22', fast: 'grass 14',
+      kerb: 1.4, straight: 'grass 12', slow: 'asphalt 24', medium: 'grass 10 gravel 22', fast: 'grass 14',
       turns: {
         1: {out: 'asphalt 14 gravel 30', kerb: 'both', span: 90}, // Dunlop chicane
         2: {out: 'gravel 26', span: 120},                         // Esses
@@ -234,7 +234,7 @@ export const TRACKS = [
     blurb: 'Traced from Imola · anticlockwise · Tamburello, Tosa, the climb to Piratella, Acque Minerali, Variante Alta, Rivazza',
     theme: 'park',
     edges: {  // after Imola: old-school, gravel and grass, sausage kerbs in the chicanes
-      kerb: 1, straight: 'grass 13', slow: 'grass 9 gravel 26', medium: 'grass 9 gravel 24', fast: 'grass 16',
+      apron: false, kerb: 1.3, straight: 'grass 13', slow: 'grass 9 gravel 26', medium: 'grass 9 gravel 24', fast: 'grass 16',
       turns: {
         1: {out: 'gravel 32', kerb: 'both', sausage: 'in', span: 90},   // Tamburello
         2: {out: 'gravel 28', kerb: 'both', sausage: 'in', span: 80},   // Villeneuve
@@ -262,7 +262,7 @@ export const TRACKS = [
     blurb: 'Traced from Interlagos · anticlockwise · the Senna S, Descida do Lago, Ferradura, Mergulho and the climb to the line',
     theme: 'tropical',
     edges: {  // after Interlagos: asphalt run-off nearly everywhere, wide flat kerbs
-      kerb: 1.5, straight: 'grass 14', slow: 'asphalt 24', medium: 'asphalt 22', fast: 'asphalt 16 grass 22',
+      kerb: 1.8, straight: 'grass 14', slow: 'asphalt 24', medium: 'asphalt 22', fast: 'asphalt 16 grass 22',
       turns: {
         1: {out: 'asphalt 30', in: 'asphalt 14', kerb: 'both', span: 130}, // Senna S
         2: {out: 'asphalt 18 grass 22'},                          // Curva do Sol
@@ -294,7 +294,7 @@ export const TRACKS = [
     blurb: 'Traced from COTA · anticlockwise · the steep climb to Turn 1, fast esses, a 1 km back straight and a triple-apex right',
     theme: 'dry',
     edges: {  // after COTA: painted tarmac run-off everywhere, very wide kerbs
-      kerb: 1.8, straight: 'grass 16', slow: 'tarmac 30', medium: 'tarmac 26', fast: 'tarmac 22',
+      kerb: 2.1, straight: 'grass 16', slow: 'tarmac 30', medium: 'tarmac 26', fast: 'tarmac 22',
       turns: {
         1: {out: 'tarmac 40', in: 'tarmac 18'},                   // Turn 1
         2: {out: 'tarmac 22', kerb: 'both', span: 220},           // Esses
@@ -323,7 +323,7 @@ export const TRACKS = [
     blurb: 'Traced from Bahrain · a long straight into the Turn 1 hairpin, fast esses, downhill Turn 10 and the flat-out Turn 12',
     theme: 'desert',
     edges: {  // after Bahrain: vast asphalt run-off, gravel only at the back of a few
-      kerb: 1.5, straight: 'asphalt 16', slow: 'asphalt 32', medium: 'asphalt 26', fast: 'asphalt 22',
+      kerb: 1.8, straight: 'asphalt 16', slow: 'asphalt 32', medium: 'asphalt 26', fast: 'asphalt 22',
       turns: {
         1: {out: 'asphalt 40', in: 'asphalt 16'},                 // Turn 1
         2: {out: 'asphalt 28 gravel 42'},                         // Turn 4
@@ -353,7 +353,7 @@ export const TRACKS = [
     blurb: 'Traced from Lusail · a 1 km straight and flowing medium- and high-speed sweepers',
     theme: 'desert',
     edges: {  // after Lusail: built for bikes, so a strip of asphalt then deep gravel at almost every corner
-      kerb: 1.8, straight: 'grass 18', slow: 'asphalt 12 gravel 36', medium: 'asphalt 11 gravel 34', fast: 'asphalt 10 gravel 30',
+      kerb: 2.1, straight: 'grass 18', slow: 'asphalt 12 gravel 36', medium: 'asphalt 11 gravel 34', fast: 'asphalt 10 gravel 30',
       turns: {
         1: {out: 'asphalt 14 gravel 42', in: 'grass 14'},         // Turn 1
         7: {out: 'asphalt 10 gravel 32', span: 220},              // 12-14 sweeper

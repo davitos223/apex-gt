@@ -13,7 +13,7 @@ const DRAG = [u => .35 + .0011 * u * u, u => .7 + .0034 * u * u, () => .25, 0, 0
 // Tyre lateral force: Pacejka magic formula. Rises linearly with slip angle, peaks around 7-9 degrees,
 // then falls away gently, so overdriving the front scrubs speed and the rear lets go progressively.
 const PAC_C = 1.45, PAC_E = .12
-const GRIP_F = 1.145, GRIP_R = 1.165   // the rear used to carry 6% more grip, which locked in understeer
+const GRIP_F = 1.19, GRIP_R = 1.24   // rear 4% ahead: stable under power and on lift without locking in understeer
 const magic = (alpha, Fz, stiffness) => {
   const B = stiffness / (PAC_C * Fz), x = B * alpha
   return Fz * Math.sin(PAC_C * Math.atan(x - PAC_E * (x - Math.atan(x))))
@@ -124,15 +124,13 @@ function assignSurfaces() {
     const tail = Math.round((c.radius < 70 ? 34 : 50) / step)
     for (let j = -Math.round(16 / step); j <= len + tail; j++) put(c.start + j, outside, out)
     for (let j = -3; j <= len + 3; j++) put(c.start + j, inside, inn)
-    // kerbs: inside along the apex, outside on entry and exit (chicanes end up with both)
-    const k = turn.kerb || 'normal'
+    // kerbs as real circuits lay them: inside around the apex, outside where cars run wide on the exit.
+    // Flat-out bends and kinks get none unless a named turn asks; 'both' adds the outside on entry too (chicanes)
+    const k = turn.kerb || (c.radius >= 400 ? 'none' : 'normal')
     if (k !== 'none') {
-      for (let j = -3; j <= len + 3; j++) at(c.start + j).kerb[inside] = 1
-      if (k !== 'in') {
-        for (let j = -6; j <= Math.round(len * .3); j++) at(c.start + j).kerb[outside] = 1
-        for (let j = Math.round(len * .6); j <= len + 10; j++) at(c.start + j).kerb[outside] = 1
-      }
-      if (k === 'both') for (let j = -6; j <= len + 10; j++) at(c.start + j).kerb[outside] = 1
+      for (let j = Math.round(len * .15) - 2; j <= Math.round(len * .85) + 2; j++) at(c.start + j).kerb[inside] = 1
+      if (k !== 'in') for (let j = Math.round(len * .65); j <= len + Math.round((c.radius < 70 ? 18 : 28) / step); j++) at(c.start + j).kerb[outside] = 1
+      if (k === 'both') for (let j = -Math.round(12 / step); j <= Math.round(len * .35); j++) at(c.start + j).kerb[outside] = 1
     }
     if (turn.sausage) for (let j = 0; j <= len; j++) for (const sd of turn.sausage === 'both' ? [0, 1] : [turn.sausage === 'out' ? outside : inside]) at(c.start + j).sausage[sd] = 1
   }
@@ -143,25 +141,35 @@ function assignSurfaces() {
   road.forEach((p, i) => {
     const cx = Math.floor(p.x / B), cy = Math.floor(p.y / B)
     for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (const j of hash.get((cx + a) + ',' + (cy + b)) || []) {
-      if (dist(i, j) * step < 150) continue
-      const dx = road[j].x - p.x, dy = road[j].y - p.y, lat = dx * p.dy - dy * p.dx, along = dx * p.dx + dy * p.dy
+      const dx = road[j].x - p.x, dy = road[j].y - p.y
+      // the same stretch of road (path length close to the straight line) doesn't count; the other leg of a hairpin does
+      if (dist(i, j) * step < Math.hypot(dx, dy) * 1.3 + 8) continue
+      const lat = dx * p.dy - dy * p.dx, along = dx * p.dx + dy * p.dy
       if (Math.abs(along) > Math.abs(lat) * 1.2) continue
       const side = lat < 0 ? 0 : 1, half = Math.hypot(dx, dy) / 2 - .5
       if (half < cap[i][side]) cap[i][side] = half
     }
   })
+  // on the inside of a bend nothing may reach past ~85% of the radius (the offset curve would turn inside out);
+  // smoothed curvature so a single sharp point doesn't dent the wall
+  road.forEach((p, i) => { let k = 0; for (let j = -6; j <= 6; j++) k += road[(i + j + N) % N].k / 13
+    if (Math.abs(k) > 1e-4) { const inside = k > 0 ? 1 : 0; cap[i][inside] = Math.min(cap[i][inside], .85 / Math.abs(k)) } })
   // buildings and grandstands line the start straight at 15 m
   for (let i = 0; i < N; i++) { const s = road[i].s; if (s < 200 || s > length - 140) for (const sd of [0, 1]) cap[i][sd] = Math.min(cap[i][sd], 15) }
   // taper widths along the lap (~30 m window), then apply
-  const W = Math.round(15 / step)
+  const W = Math.round(25 / step)
   for (const side of [0, 1]) {
     const wall = tgt.map(t => t[side].wall), band = tgt.map(t => t[side].band)
     // dilate then average: the full width covers the whole zone and tapers off beyond it
     const dil = (a, r) => a.map((_, i) => { let m = 0; for (let j = -r; j <= r; j++) m = Math.max(m, a[(i + j + N) % N]); return m })
     const avg = (a, r) => a.map((_, i) => { let t = 0; for (let j = -r; j <= r; j++) t += a[(i + j + N) % N]; return t / (2 * r + 1) })
     const wallS = avg(dil(wall, W), W), bandS = avg(dil(band, W), W)
+    // the gap limit changes abruptly where another stretch of road comes near: take the tightest value
+    // nearby, then smooth it, so walls and verges bend instead of folding
+    const ero = (a, r) => a.map((_, i) => { let m = 1e9; for (let j = -r; j <= r; j++) m = Math.min(m, a[(i + j + N) % N]); return m })
+    const capS = avg(ero(cap.map(c => c[side]), 4), 4)
     for (let i = 0; i < N; i++) {
-      const p = road[i], t = tgt[i][side], w = Math.max(9.5, Math.min(cap[i][side], wallS[i]))
+      const p = road[i], t = tgt[i][side], w = Math.max(9.5, Math.min(capS[i], wallS[i]))
       p.run = p.run || [0, 0]; p.run2 = p.run2 || [0, 0]; p.band = p.band || [0, 0]; p.wall = p.wall || [0, 0]
       p.run[side] = t.run; p.run2[side] = t.run2; p.wall[side] = w; p.band[side] = Math.min(w, Math.max(ROAD_EDGE + kerbW + .5, t.run === t.run2 ? w : bandS[i]))
     }
@@ -246,7 +254,7 @@ function findCorners() {
 }
 
 // Rear wing: downforce and drag coefficients (N per (m/s)^2). More wing, more grip, lower top speed.
-export const AERO = {low: {down: 2.63, drag: .54}, medium: {down: 3.47, drag: .64}, high: {down: 4.41, drag: .78}}
+export const AERO = {low: {down: 2.84, drag: .54}, medium: {down: 3.75, drag: .64}, high: {down: 4.76, drag: .78}}
 let aero = AERO.medium
 export function setAero(key) { aero = AERO[key] || AERO.medium; if (track) buildProfile() }
 export const aeroLevel = () => aero
@@ -255,8 +263,8 @@ export function setCar(id) { const c = pickCar(id); if (track) buildProfile(); r
 export const currentCar = () => CAR
 
 // Car capability used by the advisor and flying starts (measured from this model).
-export const lateralLimit = v => 12.6 + aero.down * .00075 * v * v
-export const brakeLimit = v => 10.5 + aero.down * .0005 * v * v
+export const lateralLimit = v => 13.4 + 1.2 * Math.max(0, 1 - v / 40) + aero.down * .00075 * v * v
+export const brakeLimit = v => 10.9 + aero.down * .0005 * v * v
 
 function buildProfile() {
   const cap = new Float32Array(N)
@@ -377,7 +385,9 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   // Bicycle model. Axle normal loads include longitudinal transfer, aero and vertical curvature.
   const down = aero.down * u * u
   const crest = clamp(1 + u * u * at(p.i).kv / G, .55, 1.5)
-  const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * (k < 2 ? GRIP_F : GRIP_R))
+  // mechanical grip: warm slicks bite harder at low speed, where there's little downforce to lean on
+  const mech = 1 + .09 * Math.max(0, 1 - u / 40)
+  const contact = p.corners.map((c, k) => c.grip * c.loadScale * settings.grip * mech * (k < 2 ? GRIP_F : GRIP_R))
   const transfer = clamp(m * p.ax * .28 / 2.73, -4200, 4200)
   // load sensitivity: friction falls a little as an axle carries more load than at rest
   const wf = CAR.front, wr = 1 - wf, af0 = CAR.aeroFront, lf = 2.73 * wr, lr = 2.73 * wf
@@ -387,7 +397,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   const R = .5 * (contact[2] + contact[3]) * loadR * sens(loadR, wr * m * G) * 1.06
   // lateral load transfer (CG .45 m, track 1.62 m), 56% carried by the stiffer front: the loaded
   // outside tyre gains less grip than the inside one loses, so the front saturates first (safe understeer)
-  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .56 * roll / Math.max(1, loadF / 2), dR = .44 * roll / Math.max(1, loadR / 2)
+  const roll = m * Math.abs(p.ay || 0) * .45 / 1.62, dF = .59 * roll / Math.max(1, loadF / 2), dR = .41 * roll / Math.max(1, loadR / 2)
   const Fl = F * (1 - .09 * Math.min(1, dF) ** 2), Rl = R * (1 - .09 * Math.min(1, dR) ** 2)
   const af = p.steer - Math.atan2(v + lf * r, Math.max(u, 5)), ar = -Math.atan2(v - lr * r, Math.max(u, 5))
   // cornering stiffness grows with aero load, so downforce gives grip without needing more steering
@@ -434,7 +444,7 @@ export function tick(p, input, dt, finish, settings = {abs: 2, tc: 2, assist: tr
   if (u < .02 && ax < 0) ax = 0
   p.ax = follow(p.ax, ax, 12); p.ay = follow(p.ay, ay, 10)
   p.u = Math.max(0, u + (ax + r * v) * dt); p.v = v + (ay - r * u) * dt
-  p.r = r + (lf * lateral - lr * ry - 1800 * r) / 2050 * dt
+  p.r = r + (lf * lateral - lr * ry - 2300 * r) / 2050 * dt
   if (u < 6) { const k = 1 - u / 6; p.r = follow(p.r, u * Math.tan(p.steer) / 2.73, 45 * k); p.v = follow(p.v, p.r * lr, 45 * k) }
   p.slide = Math.abs(p.v) > 2.2 ? Math.min(1, (Math.abs(p.v) - 2.2) / 3) : 0
   p.spin += p.u * dt / .34
