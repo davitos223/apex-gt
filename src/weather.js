@@ -41,5 +41,6 @@ export function createWeather(cond, length = 4000, seed = Math.random() * 1000) 
     const state = s.rain > .5 ? 'Heavy rain' : s.rain > .05 ? 'Light rain' : s.wet > .45 ? 'Wet' : s.wet > .08 ? 'Damp' : s.wet > .01 ? 'Drying' : 'Dry'
     return `${state} · track ${Math.round(s.trackT)}°C · grip ${Math.round(grip() * 100)}%`
   }
+  step(0)   // so cloud and rain are right from the first frame
   return {state: s, step, grip, label, dynamic}
 }

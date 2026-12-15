@@ -331,12 +331,17 @@ function run(v) {
 }
 function renderPause() {
   $('p-track').textContent = H.track.name + (S.dir === 'r' ? ' · Reverse' : '')
-  const rows = [['Lap', car.lap ? String(car.lap) : 'Out lap'], ['Current', time(car.clock)], ['Best', best ? time(best.time) : '—'], ['Conditions', CONDITIONS[S.cond].name]]
+  const rows = [['Lap', car.lap ? String(car.lap) : 'Out lap'], ['Current', time(car.clock)], ['Best', best ? time(best.time) : '—'], ['Conditions', CONDITIONS[S.cond].name], ['Track', wx ? wx.label() : '—']]
   $('p-stats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('')
 }
 function quit() { started = false; restart(false); run(false) }
 $('resume').onclick = () => run(true)
 $('p-restart').onclick = () => { restart(); run(true) }
+// fresh session weather: a new pattern for Changeable, and a green track again (rubber resets) in any condition
+$('p-weather').onclick = () => {
+  wx = createWeather(CONDITIONS[S.cond] || CONDITIONS.day, H.length); engine?.setWeather(wx.state); wxShown = 0
+  renderPause(); message = 'New weather · ' + wx.label(); hold = 2.5
+}
 $('p-settings').onclick = () => openPanel('settings')
 $('p-board').onclick = () => openPanel('board')
 $('quit').onclick = quit
